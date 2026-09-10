@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  # 1. Central Database Service
+  mysql:
+    image: mysql:8.0
+    container_name: whatsapp_bulk_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-1234}
+      MYSQL_DATABASE: ${DB_NAME:-vendor_db}
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - whatsapp_network
+
+  # 2. Super Admin Server (Licensing)
+  super-admin-server:
+    build:
+      context: ./UI/super-admin-server
+      dockerfile: Dockerfile
+    container_name: super_admin_server
+    restart: always
+    environment:
+      PORT: 4001
+      DB_HOST: mysql
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-1234}
+      DB_NAME: super_admin_db
+      JWT_SECRET: ${SUPER_ADMIN_JWT_SECRET:-super_admin_jwt_secret_key_2026_change_in_prod}
+    ports:
+      - "4001:4001"
+    depends_on:
+      - mysql
+    networks:
+      - whatsapp_network
+
+  # 3. Vendor Backend Gateway
+  vendor-backend:
+    build:
+      context: ./UI/vendor-backend
+      dockerfile: Dockerfile
+    container_name: vendor_backend
+    restart: always
+    environment:
+      PORT: 5001
+      DB_HOST: mysql
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-1234}
+      DB_NAME: vendor_db
+      SUPER_ADMIN_SERVER_URL: http://super-admin-server:4001
+      MODE1_WPPCONNECT_URL: http://wppconnect-server:21465
+      MODE2_BAILEYS_URL: http://baileys-engine:3002
+    ports:
+      - "5001:5001"
+    depends_on:
+      - mysql
+      - super-admin-server
+    networks:
+      - whatsapp_network
+
+  # 4. Baileys Engine (Mode 2)
+  baileys-engine:
+    build:
+      context: ./Baileys
+      dockerfile: Dockerfile
+    container_name: baileys_engine
+    restart: always
+    environment:
+      PORT: 3002
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${DB_PASSWORD:-1234}
+      MYSQL_DATABASE: vendor_db
+    ports:
+      - "3002:3002"
+    depends_on:
+      - mysql
+    networks:
+      - whatsapp_network
+
+  # 5. WPPConnect Server (Mode 1)
+  wppconnect-server:
+    build:
+      context: ./wppconnect-server
+      dockerfile: Dockerfile
+    container_name: wppconnect_server
+    restart: always
+    environment:
+      PORT: 21465
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${DB_PASSWORD:-1234}
+      MYSQL_DATABASE: vendor_db
+    ports:
+      - "21465:21465"
+    depends_on:
+      - mysql
+    networks:
+      - whatsapp_network
+
+volumes:
+  mysql_data:
+
+networks:
+  whatsapp_network:
+    driver: bridge

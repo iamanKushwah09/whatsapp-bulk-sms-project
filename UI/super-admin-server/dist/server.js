@@ -1,0 +1,36 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
+const cors_1 = __importDefault(require("cors"));
+const dotenv_1 = __importDefault(require("dotenv"));
+const init_1 = require("./db/init");
+const crypto_1 = require("./utils/crypto");
+const api_routes_1 = __importDefault(require("./routes/api.routes"));
+dotenv_1.default.config();
+const app = (0, express_1.default)();
+const PORT = process.env.PORT || 4000;
+app.use((0, cors_1.default)());
+app.use(express_1.default.json());
+// Mount API routes
+app.use(api_routes_1.default);
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', server: 'super-admin-server', time: new Date().toISOString() });
+});
+async function startServer() {
+    // Initialize RSA Keys for licensing
+    (0, crypto_1.initKeys)();
+    // Initialize DB tables
+    await (0, init_1.initDb)();
+    app.listen(PORT, () => {
+        console.log(`====================================================`);
+        console.log(`  Super Admin License Server running on port ${PORT} `);
+        console.log(`  Phone-Home Endpoint: http://localhost:${PORT}/api/verify-license`);
+        console.log(`====================================================`);
+    });
+}
+startServer().catch(err => {
+    console.error('Fatal error starting super-admin-server:', err);
+});

@@ -1,0 +1,26 @@
+{
+  "name": "whatsapp-bulk-sms-platform",
+  "version": "2.0.0",
+  "description": "Enterprise Multi-Tenant WhatsApp Bulk Messaging & Reseller Licensing Platform",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm --prefix Baileys install && npm --prefix wppconnect-server install && npm --prefix UI/super-admin-server install && npm --prefix UI/vendor-backend install && npm --prefix UI/super-admin-frontend install && npm --prefix UI/frontend install",
+    "build:baileys": "npm --prefix Baileys run build",
+    "build:wppconnect": "npm --prefix wppconnect-server run build",
+    "build:super-admin-server": "npm --prefix UI/super-admin-server run build",
+    "build:vendor-backend": "npm --prefix UI/vendor-backend run build",
+    "build:super-admin-frontend": "npm --prefix UI/super-admin-frontend run build",
+    "build:client-frontend": "npm --prefix UI/frontend run build",
+    "build:all": "npm run build:super-admin-server && npm run build:vendor-backend && npm run build:baileys && npm run build:wppconnect && npm run build:super-admin-frontend && npm run build:client-frontend",
+    "start:pm2": "pm2 start ecosystem.config.cjs",
+    "stop:pm2": "pm2 stop ecosystem.config.cjs",
+    "restart:pm2": "pm2 restart ecosystem.config.cjs",
+    "delete:pm2": "pm2 delete ecosystem.config.cjs",
+    "status": "pm2 status",
+    "logs": "pm2 logs",
+    "clean": "node -e \"const fs = require('fs'); ['Baileys/lib', 'wppconnect-server/dist', 'UI/super-admin-server/dist', 'UI/vendor-backend/dist', 'UI/super-admin-frontend/dist', 'UI/frontend/dist', 'logs'].forEach(p => { if(fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true }); console.log('Cleaned:', p); });\""
+  },
+  "devDependencies": {
+    "pm2": "^5.4.3"
+  }
+}
