@@ -1,0 +1,380 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "WPPConnect / Baileys WhatsApp Server API",
+    "description": "Production-ready REST API for WhatsApp messaging, photo/image sending, video sending, profile status, and QR connection.",
+    "version": "2.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:21465",
+      "description": "Local WPPConnect Server"
+    }
+  ],
+  "paths": {
+    "/api/status": {
+      "get": {
+        "summary": "Get connection status & connected user profile",
+        "tags": ["Status"],
+        "responses": {
+          "200": {
+            "description": "Connection status and user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frontend/status": {
+      "get": {
+        "summary": "Alias: Get connection status & connected user profile",
+        "tags": ["Status"],
+        "responses": {
+          "200": {
+            "description": "Connection status and user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/{session}/check-connection-session": {
+      "get": {
+        "summary": "Session Route: Check session connection & user profile",
+        "tags": ["Status"],
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "default": "default"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session connection status and user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qr": {
+      "get": {
+        "summary": "Get QR code or connection status",
+        "tags": ["Authentication"],
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Set to 'json' to get JSON output with QR base64 string",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "QR Code text or JSON status"
+          }
+        }
+      }
+    },
+    "/api/send-photo": {
+      "post": {
+        "summary": "Send Photo / Image (Form-Data or JSON)",
+        "description": "Supports single or multiple file uploads, image URLs, Base64 strings, paths array, and media objects array.",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "string", "example": "919876543210" },
+                  "caption": { "type": "string", "example": "Check out this photo!" },
+                  "file": { "type": "string", "format": "binary" },
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "delayMs": { "type": "integer", "example": 1000 },
+                  "session": { "type": "string", "example": "default" }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "string", "example": "919876543210" },
+                  "caption": { "type": "string", "example": "Photo Caption" },
+                  "path": { "type": "string", "example": "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=500" },
+                  "base64": { "type": "string", "example": "data:image/png;base64,iVBORw0KGgoAAAAN..." },
+                  "paths": { "type": "array", "items": { "type": "string" }, "example": ["https://link1.jpg", "https://link2.jpg"] },
+                  "media": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": { "type": "string" },
+                        "caption": { "type": "string" }
+                      }
+                    }
+                  },
+                  "delayMs": { "type": "integer", "default": 1000 },
+                  "session": { "type": "string", "default": "default" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Photo send status response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/send-image": {
+      "post": {
+        "summary": "Alias: Send Photo / Image",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-photo/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-photo/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/frontend/send-photo": {
+      "post": {
+        "summary": "Frontend Alias: Send Photo / Image",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-photo/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-photo/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/frontend/send-image": {
+      "post": {
+        "summary": "Frontend Alias: Send Image",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-photo/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-photo/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/{session}/send-photo": {
+      "post": {
+        "summary": "Session Route: Send Photo / Image",
+        "tags": ["Media Messaging"],
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "default": "default" }
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-photo/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-photo/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/send-video": {
+      "post": {
+        "summary": "Send Video API",
+        "description": "Supports single or multiple video uploads, video URL, Base64 strings, paths array, and media objects array.",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "string", "example": "919876543210" },
+                  "caption": { "type": "string", "example": "Watch this video!" },
+                  "file": { "type": "string", "format": "binary" },
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "delayMs": { "type": "integer", "example": 1000 }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "number": { "type": "string", "example": "919876543210" },
+                  "caption": { "type": "string", "example": "Video Caption" },
+                  "path": { "type": "string", "example": "https://www.w3schools.com/html/mov_bbb.mp4" },
+                  "paths": { "type": "array", "items": { "type": "string" } },
+                  "media": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": { "type": "string" },
+                        "caption": { "type": "string" }
+                      }
+                    }
+                  },
+                  "delayMs": { "type": "integer", "default": 1000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Video send status response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/frontend/send-video": {
+      "post": {
+        "summary": "Frontend Alias: Send Video",
+        "tags": ["Media Messaging"],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-video/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-video/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/{session}/send-video": {
+      "post": {
+        "summary": "Session Route: Send Video",
+        "tags": ["Media Messaging"],
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "default": "default" }
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/paths/~1api~1send-video/post/requestBody"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/paths/~1api~1send-video/post/responses/200"
+          }
+        }
+      }
+    },
+    "/api/send-message": {
+      "post": {
+        "summary": "Send Text Message",
+        "tags": ["Text Messaging"],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["number", "message"],
+                "properties": {
+                  "number": { "type": "string", "example": "919876543210" },
+                  "message": { "type": "string", "example": "Hello from WhatsApp API!" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Message send result"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "StatusResponse": {
+        "type": "object",
+        "properties": {
+          "connected": { "type": "boolean", "example": true },
+          "status": { "type": "string", "example": "CONNECTED" },
+          "authenticated": { "type": "boolean", "example": true },
+          "message": { "type": "string", "example": "Session is already authenticated" },
+          "session": { "type": "string", "example": "default" },
+          "name": { "type": "string", "example": "Shivani Sharma" },
+          "number": { "type": "string", "example": "919876543210" },
+          "user": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "example": "Shivani Sharma" },
+              "number": { "type": "string", "example": "919876543210" },
+              "wid": { "type": "string", "example": "919876543210@c.us" },
+              "platform": { "type": "string", "example": "android" }
+            }
+          }
+        }
+      },
+      "MediaSendResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": true },
+          "message": { "type": "string", "example": "Photo sent successfully" },
+          "status": { "type": "string", "example": "sent" },
+          "messageId": { "type": "string", "example": "3EB0123456789ABC" },
+          "to": { "type": "string", "example": "919876543210" },
+          "session": { "type": "string", "example": "default" }
+        }
+      }
+    }
+  }
+}

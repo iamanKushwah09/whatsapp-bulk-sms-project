@@ -1,0 +1,275 @@
+{
+  "info": {
+    "_postman_id": "a91823bc-7489-4e01-921a-829d891b0123",
+    "name": "WPPConnect Server API Collection",
+    "description": "Production-ready Postman Collection for WPPConnect Server / Baileys REST API, including Single & Batch Photo/Image & Video sending, Profile & QR Endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Status & Connected User Profile",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:21465/api/status",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "status"]
+        }
+      }
+    },
+    {
+      "name": "2. Session Check Connection",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:21465/api/default/check-connection-session",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "default", "check-connection-session"]
+        }
+      }
+    },
+    {
+      "name": "3. Get QR Code (Text or JSON)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:21465/api/qr?format=json",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "qr"],
+          "query": [
+            {
+              "key": "format",
+              "value": "json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Send Photo - Single Image URL (JSON)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"number\": \"919876543210\",\n  \"caption\": \"Beautiful artwork\",\n  \"path\": \"https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=500\",\n  \"session\": \"default\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-photo",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-photo"]
+        }
+      }
+    },
+    {
+      "name": "5. Send Photo - Form Data Upload (Single File)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "number",
+              "value": "919876543210",
+              "type": "text"
+            },
+            {
+              "key": "caption",
+              "value": "Uploaded photo caption",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-photo",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-photo"]
+        }
+      }
+    },
+    {
+      "name": "6. Send Photo - Form Data Upload (Multiple Files)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "number",
+              "value": "919876543210",
+              "type": "text"
+            },
+            {
+              "key": "caption",
+              "value": "Multiple uploaded files",
+              "type": "text"
+            },
+            {
+              "key": "files",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-photo",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-photo"]
+        }
+      }
+    },
+    {
+      "name": "7. Send Photo - Multiple Image Paths Array (JSON)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"number\": \"919876543210\",\n  \"caption\": \"Gallery photos\",\n  \"paths\": [\n    \"https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=500\",\n    \"https://images.unsplash.com/photo-1541701494587-cb58502866ab?w=500\"\n  ],\n  \"delayMs\": 1500\n}"
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-image",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-image"]
+        }
+      }
+    },
+    {
+      "name": "8. Send Photo - Media Objects Array (JSON)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"number\": [\"919876543210\"],\n  \"media\": [\n    {\n      \"path\": \"https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=500\",\n      \"caption\": \"First image caption\"\n    },\n    {\n      \"path\": \"https://images.unsplash.com/photo-1541701494587-cb58502866ab?w=500\",\n      \"caption\": \"Second image caption\"\n    }\n  ],\n  \"delayMs\": 1000\n}"
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/default/send-photo",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "default", "send-photo"]
+        }
+      }
+    },
+    {
+      "name": "9. Send Video - Single Video URL (JSON)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"number\": \"919876543210\",\n  \"caption\": \"Big Buck Bunny Demo\",\n  \"path\": \"https://www.w3schools.com/html/mov_bbb.mp4\",\n  \"filename\": \"demo_video.mp4\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-video",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-video"]
+        }
+      }
+    },
+    {
+      "name": "10. Send Video - Form Data File Upload",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "number",
+              "value": "919876543210",
+              "type": "text"
+            },
+            {
+              "key": "caption",
+              "value": "Uploaded video file",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            }
+          ]
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-video",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-video"]
+        }
+      }
+    },
+    {
+      "name": "11. Send Text Message",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"number\": \"919876543210\",\n  \"message\": \"Hello from WPPConnect REST API!\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:21465/api/send-message",
+          "protocol": "http",
+          "host": ["localhost"],
+          "port": "21465",
+          "path": ["api", "send-message"]
+        }
+      }
+    }
+  ]
+}
