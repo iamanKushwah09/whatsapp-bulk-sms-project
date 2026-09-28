@@ -27,6 +27,8 @@
 
 # Build, coverage, cache, and IDE files
 **/dist/
+!evolution-api/manager/dist/
+!evolution-api/manager/dist/**
 **/build/
 **/lib/
 **/coverage/
