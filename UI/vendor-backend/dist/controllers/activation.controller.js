@@ -20,6 +20,16 @@ async function getActivationStatus(req, res) {
         const hasLicense = Boolean(process.env.LICENSE_ID && process.env.LICENSE_KEY);
         const valid = Boolean(cached && cached.valid);
         const status = cached?.status || (hasLicense ? 'unverified' : 'unactivated');
+        const isGrace = Boolean(cached?.grace_period_active);
+        let message = 'License is active and valid';
+        if (isGrace) {
+            message = `Offline Grace Period Active: Central license server unreachable. ${cached?.grace_hours_remaining || 0} hours remaining.`;
+        }
+        else if (!valid) {
+            message = status === 'grace_expired'
+                ? '5-day offline grace period has expired without contacting central server. Operations locked.'
+                : `License is currently ${status}`;
+        }
         return res.json({
             activated: valid,
             valid,
@@ -32,7 +42,10 @@ async function getActivationStatus(req, res) {
             sms_quota_total: cached?.sms_quota_total || 0,
             allowed_modes: cached?.allowed_modes || [],
             last_synced_at: cached?.last_synced_at || null,
-            message: valid ? 'License is active and valid' : `License is currently ${status}`
+            last_successful_sync_at: cached?.last_successful_sync_at || null,
+            grace_period_active: isGrace,
+            grace_hours_remaining: cached?.grace_hours_remaining || 0,
+            message
         });
     }
     catch (error) {

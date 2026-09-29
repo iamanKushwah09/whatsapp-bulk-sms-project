@@ -26,8 +26,11 @@ export function requireAdmin(req: VendorAuthenticatedRequest, res: Response, nex
     const cached = getCachedLicense();
     if (cached && !cached.valid) {
       const st = cached.status || 'revoked';
+      const errorMsg = st === 'grace_expired'
+        ? '5-day offline grace period has expired because central license server could not be reached. All administrator operations are blocked.'
+        : `Instance license is currently ${st.toUpperCase()}. All administrator operations are blocked.`;
       return res.status(403).json({
-        error: `Instance license is currently ${st.toUpperCase()}. All administrator operations are blocked.`,
+        error: errorMsg,
         license_status: st,
         license_id: cached.license_id || null,
         blocked: true
@@ -60,8 +63,11 @@ export function requireUser(req: VendorAuthenticatedRequest, res: Response, next
     const cached = getCachedLicense();
     if (cached && !cached.valid) {
       const st = cached.status || 'revoked';
+      const errorMsg = st === 'grace_expired'
+        ? '5-day offline grace period has expired because central license server could not be reached. WhatsApp messaging service is blocked.'
+        : `Organization license is currently ${st.toUpperCase()}. WhatsApp messaging service is blocked.`;
       return res.status(403).json({
-        error: `Organization license is currently ${st.toUpperCase()}. WhatsApp messaging service is blocked.`,
+        error: errorMsg,
         license_status: st,
         blocked: true
       });

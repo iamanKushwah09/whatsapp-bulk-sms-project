@@ -36,10 +36,11 @@ async function startVendorServer() {
             console.warn('[PhoneHome] Interval check error:', err.message);
         });
     }, 60000);
-    app.listen(PORT, () => {
+    const portNum = Number(PORT);
+    app.listen(portNum, '0.0.0.0', () => {
         console.log(`====================================================`);
-        console.log(`  Vendor Backend Server running on port ${PORT}      `);
-        console.log(`  Activation Endpoint: http://localhost:${PORT}/admin/activate`);
+        console.log(`  Vendor Backend Server running on port ${portNum}      `);
+        console.log(`  Activation Endpoint: http://0.0.0.0:${portNum}/admin/activate`);
         console.log(`====================================================`);
     });
 }

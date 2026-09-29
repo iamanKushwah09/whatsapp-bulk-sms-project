@@ -190,8 +190,27 @@ export async function initVendorDb() {
       ) ENGINE=InnoDB;
     `);
 
+    // System License Cache Table (Persists across server restarts for 5-day grace period)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS system_license_cache (
+        id INT PRIMARY KEY DEFAULT 1,
+        license_id VARCHAR(64) NOT NULL,
+        license_key LONGTEXT NOT NULL,
+        admin_email VARCHAR(255) NULL,
+        admin_name VARCHAR(255) NULL,
+        max_users INT DEFAULT 0,
+        sms_quota_total INT DEFAULT 0,
+        allowed_modes JSON NULL,
+        expires_at DATETIME NULL,
+        status VARCHAR(32) DEFAULT 'active',
+        last_successful_sync_at DATETIME NOT NULL,
+        global_mode_configs JSON NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB;
+    `);
+
     conn.release();
-    console.log('[VendorDB] Database schema initialized successfully with contact & campaign support.');
+    console.log('[VendorDB] Database schema initialized successfully with license cache, contact & campaign support.');
   } catch (error) {
     console.error('[VendorDB] Initialization error:', error);
   }

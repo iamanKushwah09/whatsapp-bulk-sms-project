@@ -85,9 +85,9 @@ export async function initDb() {
     if (modes[0].count === 0) {
       await conn.query(`
         INSERT INTO mode_config (mode_key, display_name, enabled_globally, priority) VALUES
-        ('mode1', 'WPPConnect Engine', 1, 1),
-        ('mode2', 'Baileys Engine', 1, 2),
-        ('mode3', 'Cloud API Engine (Stub)', 1, 3);
+        ('mode1', 'Sending Mode 1', 1, 1),
+        ('mode2', 'Sending Mode 2', 1, 2),
+        ('mode3', 'Sending Mode 3 (Business API)', 1, 3);
       `);
     }
 

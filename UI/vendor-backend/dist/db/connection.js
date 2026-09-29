@@ -21,32 +21,59 @@ exports.fallbackDb = {
     password_reset_otps: [],
     contact_groups: [],
     contacts: [],
-    campaigns: []
+    campaigns: [],
+    system_license_cache: []
 };
 async function getDbPool() {
     if (useFallbackStorage)
         return null;
     if (!pool) {
         try {
-            const config = {
-                host: process.env.DB_HOST || '127.0.0.1',
-                port: Number(process.env.DB_PORT) || 3306,
-                user: process.env.DB_USER || 'root',
-                password: process.env.DB_PASSWORD || '1234',
-                database: process.env.DB_NAME || 'vendor_db',
-                waitForConnections: true,
-                connectionLimit: 10,
-                queueLimit: 0
-            };
-            const tempConn = await promise_1.default.createConnection({
-                host: config.host,
-                port: config.port,
-                user: config.user,
-                password: config.password
-            });
-            await tempConn.query(`CREATE DATABASE IF NOT EXISTS \`${config.database}\`;`);
-            await tempConn.end();
-            pool = promise_1.default.createPool(config);
+            const connectionUri = process.env.MYSQL_URL || process.env.DATABASE_URL;
+            if (connectionUri) {
+                console.log('[VendorDB] Connecting to MySQL using connection URI...');
+                pool = promise_1.default.createPool({
+                    uri: connectionUri,
+                    ssl: { rejectUnauthorized: false },
+                    waitForConnections: true,
+                    connectionLimit: 10,
+                    queueLimit: 0
+                });
+            }
+            else {
+                const config = {
+                    host: process.env.DB_HOST || '127.0.0.1',
+                    port: Number(process.env.DB_PORT) || 3306,
+                    user: process.env.DB_USER || 'root',
+                    password: process.env.DB_PASSWORD || '1234',
+                    database: process.env.DB_NAME || 'vendor_db',
+                    waitForConnections: true,
+                    connectionLimit: 10,
+                    queueLimit: 0
+                };
+                if (process.env.DB_SSL === 'true' || process.env.MYSQL_SSL === 'true') {
+                    config.ssl = { rejectUnauthorized: false };
+                }
+                try {
+                    const tempConn = await promise_1.default.createConnection({
+                        host: config.host,
+                        port: config.port,
+                        user: config.user,
+                        password: config.password,
+                        ssl: config.ssl
+                    });
+                    await tempConn.query(`CREATE DATABASE IF NOT EXISTS \`${config.database}\`;`);
+                    await tempConn.end();
+                }
+                catch (dbCreateErr) {
+                    console.log('[VendorDB] CREATE DATABASE skipped or not permitted, continuing with configured database.');
+                }
+                pool = promise_1.default.createPool(config);
+            }
+            // Test connectivity
+            const testConn = await pool.getConnection();
+            testConn.release();
+            console.log('[VendorDB] Connected successfully to MySQL database.');
             // Initialize password_reset_otps table if not exists
             await pool.query(`
         CREATE TABLE IF NOT EXISTS password_reset_otps (

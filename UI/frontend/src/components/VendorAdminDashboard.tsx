@@ -8,7 +8,7 @@ import {
 import { ActivationView } from './ActivationView';
 import { LicenseBlockedView } from './LicenseBlockedView';
 
-const VENDOR_URL = 'http://localhost:5001';
+const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
 export const VendorAdminDashboard: React.FC = () => {
   const [token, setToken] = useState<string>(localStorage.getItem('vendor_admin_token') || '');

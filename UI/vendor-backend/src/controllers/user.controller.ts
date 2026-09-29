@@ -224,8 +224,7 @@ export async function getSessionQr(req: VendorAuthenticatedRequest, res: Respons
     if (isFallback()) {
       if (requestedMode) {
         targetSession = fallbackDb.sessions.find(s => s.user_id === user.id && s.mode === requestedMode);
-      }
-      if (!targetSession) {
+      } else {
         targetSession = fallbackDb.sessions.filter(s => s.user_id === user.id).slice(-1)[0] || null;
       }
     } else {
@@ -237,8 +236,7 @@ export async function getSessionQr(req: VendorAuthenticatedRequest, res: Respons
             [user.id, requestedMode]
           );
           if (rows.length > 0) targetSession = rows[0];
-        }
-        if (!targetSession) {
+        } else {
           const [rows]: any = await pool.query(
             'SELECT * FROM sessions WHERE user_id = ? ORDER BY id DESC LIMIT 1',
             [user.id]
@@ -248,7 +246,7 @@ export async function getSessionQr(req: VendorAuthenticatedRequest, res: Respons
       }
     }
 
-    const sessionMode = targetSession ? targetSession.mode : (requestedMode || 'mode1');
+    const sessionMode = requestedMode || (targetSession ? targetSession.mode : 'mode1');
     const targetSessionId = targetSession ? targetSession.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
 
     let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = 'disconnected';
@@ -408,8 +406,7 @@ async function resolveUserSession(userId: number, requestedMode?: string) {
   if (isFallback()) {
     if (requestedMode) {
       session = fallbackDb.sessions.find(s => s.user_id === userId && s.mode === requestedMode && s.status !== 'disconnected');
-    }
-    if (!session) {
+    } else {
       session = fallbackDb.sessions.find(s => s.user_id === userId && s.status === 'connected')
              || fallbackDb.sessions.filter(s => s.user_id === userId && s.status !== 'disconnected').slice(-1)[0];
     }
@@ -422,9 +419,7 @@ async function resolveUserSession(userId: number, requestedMode?: string) {
           [userId, requestedMode]
         );
         if (mRows.length > 0) session = mRows[0];
-      }
-
-      if (!session) {
+      } else {
         const [cRows]: any = await pool.query(
           "SELECT * FROM sessions WHERE user_id = ? AND status = 'connected' ORDER BY id DESC LIMIT 1",
           [userId]
@@ -711,13 +706,12 @@ export async function getUserUsage(req: VendorAuthenticatedRequest, res: Respons
     }
 
     if (requestedMode) {
-      session = allUserSessions.find(s => s.mode === requestedMode);
-    }
-    if (!session) {
+      session = allUserSessions.find(s => s.mode === requestedMode) || null;
+    } else {
       session = allUserSessions.find(s => s.status === 'connected') || allUserSessions[allUserSessions.length - 1] || null;
     }
 
-    const sessionMode = session ? session.mode : (requestedMode || 'mode1');
+    const sessionMode = requestedMode || (session ? session.mode : 'mode1');
     const targetSessionId = session ? session.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
 
     let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = session?.status || 'disconnected';

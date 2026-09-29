@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const VENDOR_URL = 'http://localhost:5001';
+const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
 // Helper to get auth header with token
 const getAuthHeaders = () => {
@@ -30,7 +30,7 @@ export async function getUserQuotaHistory(): Promise<{ history: any[] }> {
 export interface UserSession {
   id: number;
   mode: 'mode1' | 'mode2' | 'mode3';
-  status: 'qr_pending' | 'connected' | 'disconnected' | 'failed';
+  status: 'qr_pending' | 'connected' | 'disconnected' | 'failed' | 'INITIALIZING';
   qr_code: string | null;
   phone_number?: string;
   failure_count?: number;

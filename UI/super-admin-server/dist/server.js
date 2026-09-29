@@ -24,10 +24,11 @@ async function startServer() {
     (0, crypto_1.initKeys)();
     // Initialize DB tables
     await (0, init_1.initDb)();
-    app.listen(PORT, () => {
+    const portNum = Number(PORT);
+    app.listen(portNum, '0.0.0.0', () => {
         console.log(`====================================================`);
-        console.log(`  Super Admin License Server running on port ${PORT} `);
-        console.log(`  Phone-Home Endpoint: http://localhost:${PORT}/api/verify-license`);
+        console.log(`  Super Admin License Server running on port ${portNum} `);
+        console.log(`  Phone-Home Endpoint: http://0.0.0.0:${portNum}/api/verify-license`);
         console.log(`====================================================`);
     });
 }

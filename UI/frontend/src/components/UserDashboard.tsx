@@ -12,7 +12,7 @@ import type { UserSession } from '../services/whatsappApi';
 import { LicenseBlockedView } from './LicenseBlockedView';
 import { ContactManagerModal } from './ContactManagerModal';
 
-const VENDOR_URL = 'http://localhost:5001';
+const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
 
 type MainTab = 'text' | 'photo' | 'video' | 'document' | 'history';
 type AudienceType = 'single' | 'group' | 'csv' | 'paste';
@@ -37,6 +37,7 @@ export const UserDashboard: React.FC = () => {
   const [messageLogs, setMessageLogs] = useState<any[]>([]);
   const [campaignLogs, setCampaignLogs] = useState<any[]>([]);
   const [selectedMode, setSelectedMode] = useState<string>('mode1');
+  const [isSwitchingMode, setIsSwitchingMode] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -416,13 +417,20 @@ export const UserDashboard: React.FC = () => {
   };
 
   const handleSwitchMode = async (newMode: string) => {
-    if (newMode === selectedMode) return;
+    if (newMode === selectedMode || isSwitchingMode) return;
+    setIsSwitchingMode(true);
     try {
       setSelectedMode(newMode);
-      await waApi.switchSessionMode(newMode);
+      setSession(null); // Clear previous mode session immediately
+      const res = await waApi.switchSessionMode(newMode);
+      if (res?.session) {
+        setSession(res.session);
+      }
       fetchUserStatus(newMode);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to switch mode');
+    } finally {
+      setIsSwitchingMode(false);
     }
   };
 
@@ -537,7 +545,7 @@ export const UserDashboard: React.FC = () => {
     );
   }
 
-  const isConnected = session?.status === 'connected';
+  const isConnected = selectedMode === 'mode3' ? metaConfig?.status === 'connected' : (session?.mode === selectedMode && session?.status === 'connected');
   const remainingQuota = Math.max(0, (usage?.sms_quota_allocated || 0) - (usage?.sms_quota_used || 0));
   const estimatedCount = getEstimatedRecipientCount();
 
@@ -713,7 +721,7 @@ export const UserDashboard: React.FC = () => {
               background: (selectedMode === 'mode3' ? metaConfig?.status === 'connected' : isConnected) ? 'rgba(5,150,105,0.15)' : 'rgba(245,158,11,0.15)',
               color: (selectedMode === 'mode3' ? metaConfig?.status === 'connected' : isConnected) ? 'var(--accent-green)' : 'var(--accent-amber)'
             }}>
-              {selectedMode === 'mode3' ? (metaConfig?.status === 'connected' ? 'META VERIFIED' : 'NOT CONFIGURED') : (session?.status || 'NOT INITIALIZED')}
+              {selectedMode === 'mode3' ? (metaConfig?.status === 'connected' ? 'META VERIFIED' : 'NOT CONFIGURED') : (isSwitchingMode ? 'SWITCHING...' : (session?.mode === selectedMode ? (session?.status?.toUpperCase() || 'NOT INITIALIZED') : 'NOT INITIALIZED'))}
             </span>
           </div>
 
@@ -724,9 +732,9 @@ export const UserDashboard: React.FC = () => {
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
               {[
-                { key: 'mode1', label: 'MODE 1', sub: 'WPPConnect' },
-                { key: 'mode2', label: 'MODE 2', sub: 'Baileys' },
-                { key: 'mode3', label: 'MODE 3', sub: 'Official Meta' }
+                { key: 'mode1', label: 'MODE 1', sub: 'Standard' },
+                { key: 'mode2', label: 'MODE 2', sub: 'Advanced' },
+                { key: 'mode3', label: 'MODE 3', sub: 'Business API' }
               ].map(m => (
                 <button
                   key={m.key}
@@ -782,7 +790,7 @@ export const UserDashboard: React.FC = () => {
                   Official WhatsApp Business Verified!
                 </h4>
                 <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-green)', marginBottom: 12 }}>
-                  🟢 {metaConfig.verified_name || 'Official Meta Cloud API'}
+                  🟢 {metaConfig.verified_name || 'Business API Connected'}
                 </div>
 
                 <div style={{ background: '#ffffff', borderRadius: 10, padding: '10px 14px', border: '1px solid #e2e8f0', textAlign: 'left', fontSize: '0.78rem', marginBottom: 16 }}>
@@ -820,7 +828,7 @@ export const UserDashboard: React.FC = () => {
                   <Shield style={{ color: 'var(--accent-blue)' }} size={20} />
                   <div>
                     <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#0f172a' }}>Connect Official WhatsApp Business</div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Zero-ban risk official Meta Cloud & Evolution API</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Zero-ban risk official Business API</div>
                   </div>
                 </div>
 
@@ -932,7 +940,7 @@ export const UserDashboard: React.FC = () => {
                 WhatsApp Authenticated!
               </h4>
               <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '0 0 16px 0' }}>
-                Active on {selectedMode === 'mode1' ? 'Engine Mode 1 (WPPConnect)' : 'Engine Mode 2 (Baileys)'}
+                Active on {selectedMode === 'mode1' ? 'Mode 1' : 'Mode 2'}
               </p>
               <button
                 className="btn btn-secondary"
@@ -942,7 +950,17 @@ export const UserDashboard: React.FC = () => {
                 Logout Session
               </button>
             </div>
-          ) : session?.qr_code ? (
+          ) : isSwitchingMode || isStartingSession || (session?.mode === selectedMode && (session?.status === 'qr_pending' || session?.status === 'INITIALIZING') && !session?.qr_code) ? (
+            <div style={{ textAlign: 'center', padding: '36px 16px', background: '#f8fafc', borderRadius: 14, border: '1px solid #e2e8f0' }}>
+              <Loader2 size={36} className="wa-spin" color="var(--accent-green)" style={{ margin: '0 auto 12px' }} />
+              <h4 style={{ margin: '0 0 6px 0', fontSize: '0.95rem', fontWeight: 700 }}>
+                {isSwitchingMode ? 'Switching Mode...' : 'Generating QR Code...'}
+              </h4>
+              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: 0 }}>
+                Please wait a few seconds while WhatsApp engine initializes.
+              </p>
+            </div>
+          ) : (session?.mode === selectedMode && session?.qr_code) ? (
             <div style={{ textAlign: 'center', padding: '12px 0' }}>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 12 }}>
                 Scan QR Code with your WhatsApp:
@@ -963,12 +981,12 @@ export const UserDashboard: React.FC = () => {
               <WifiOff size={36} color="#94a3b8" style={{ margin: '0 auto 10px' }} />
               <h4 style={{ margin: '0 0 6px 0', fontSize: '0.95rem', fontWeight: 700 }}>No Active Session</h4>
               <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0 0 16px 0' }}>
-                Click below to initialize the QR code for {selectedMode === 'mode1' ? 'Engine Mode 1' : 'Engine Mode 2'}.
+                Click below to initialize the QR code for {selectedMode === 'mode1' ? 'Mode 1' : 'Mode 2'}.
               </p>
               <button
                 className="btn"
                 onClick={() => handleStartSession(selectedMode)}
-                disabled={isStartingSession}
+                disabled={isStartingSession || isSwitchingMode}
                 style={{ width: '100%', justifyContent: 'center', background: 'var(--accent-green)', padding: '10px 14px' }}
               >
                 {isStartingSession ? <><Loader2 size={15} className="wa-spin" /> Starting Engine...</> : <><Play size={15} /> Start WhatsApp Session</>}
