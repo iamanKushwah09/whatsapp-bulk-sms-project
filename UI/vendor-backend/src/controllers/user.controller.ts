@@ -126,7 +126,7 @@ export async function startSession(req: VendorAuthenticatedRequest, res: Respons
     }
 
     const provider = ModeRegistry.get(selectedMode);
-    const targetSessionId = selectedMode === 'mode2' ? 'default' : `usr_${user.id}_${selectedMode}`;
+    const targetSessionId = (selectedMode === 'mode1' || selectedMode === 'mode2') ? 'default' : `usr_${user.id}_${selectedMode}`;
 
     let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = 'disconnected';
     try {
@@ -137,7 +137,12 @@ export async function startSession(req: VendorAuthenticatedRequest, res: Respons
     if (liveStatus !== 'connected') {
       const qrRes = await provider.startSession(targetSessionId);
       qrCode = qrRes.qrCode || null;
-      liveStatus = qrCode ? 'qr_pending' : (await provider.getStatus(targetSessionId));
+      if (qrCode) {
+        liveStatus = 'qr_pending';
+      } else {
+        const finalStatus = await provider.getStatus(targetSessionId);
+        liveStatus = finalStatus === 'connected' ? 'connected' : 'qr_pending';
+      }
     }
 
     let sessionRecord: any = null;
@@ -247,23 +252,30 @@ export async function getSessionQr(req: VendorAuthenticatedRequest, res: Respons
     }
 
     const sessionMode = requestedMode || (targetSession ? targetSession.mode : 'mode1');
-    const targetSessionId = targetSession ? targetSession.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
+    const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
 
-    let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = 'disconnected';
+    let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = targetSession?.status || 'disconnected';
     let currentQr: string | null = targetSession?.qr_code || null;
 
     try {
       const provider = ModeRegistry.get(sessionMode);
-      liveStatus = await provider.getStatus(targetSessionId);
+      const providerStatus = await provider.getStatus(targetSessionId);
 
-      if (liveStatus === 'connected') {
+      if (providerStatus === 'connected') {
+        liveStatus = 'connected';
         currentQr = null;
-      } else if (liveStatus === 'qr_pending' || !currentQr) {
+      } else if (providerStatus === 'qr_pending' || !currentQr || targetSession?.status === 'qr_pending') {
         const qrRes = await provider.startSession(targetSessionId);
         if (qrRes && qrRes.qrCode) {
           currentQr = qrRes.qrCode;
           liveStatus = 'qr_pending';
+        } else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
+          liveStatus = 'qr_pending';
+        } else {
+          liveStatus = providerStatus;
         }
+      } else {
+        liveStatus = providerStatus;
       }
 
       if (targetSession && !isFallback()) {
@@ -310,7 +322,7 @@ export async function switchMode(req: VendorAuthenticatedRequest, res: Response)
     }
 
     const provider = ModeRegistry.get(targetMode);
-    const targetSessionId = targetMode === 'mode2' ? 'default' : `usr_${user.id}_${targetMode}`;
+    const targetSessionId = (targetMode === 'mode1' || targetMode === 'mode2') ? 'default' : `usr_${user.id}_${targetMode}`;
 
     // Check live provider status for target mode first
     let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = 'disconnected';
@@ -325,7 +337,12 @@ export async function switchMode(req: VendorAuthenticatedRequest, res: Response)
       try {
         const qrRes = await provider.startSession(targetSessionId);
         currentQr = qrRes.qrCode || null;
-        liveStatus = currentQr ? 'qr_pending' : (await provider.getStatus(targetSessionId));
+        if (currentQr) {
+          liveStatus = 'qr_pending';
+        } else {
+          const finalStatus = await provider.getStatus(targetSessionId);
+          liveStatus = finalStatus === 'connected' ? 'connected' : 'qr_pending';
+        }
       } catch (e) {}
     }
 
@@ -712,7 +729,7 @@ export async function getUserUsage(req: VendorAuthenticatedRequest, res: Respons
     }
 
     const sessionMode = requestedMode || (session ? session.mode : 'mode1');
-    const targetSessionId = session ? session.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
+    const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (session ? session.provider_session_id : `usr_${user.id}_${sessionMode}`);
 
     let liveStatus: 'qr_pending' | 'connected' | 'disconnected' | 'failed' = session?.status || 'disconnected';
     try {
@@ -985,7 +1002,7 @@ export async function logoutSession(req: VendorAuthenticatedRequest, res: Respon
     }
 
     const sessionMode = targetSession ? targetSession.mode : (requestedMode || 'mode1');
-    const targetSessionId = targetSession ? targetSession.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
+    const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
 
     try {
       const provider = ModeRegistry.get(sessionMode);

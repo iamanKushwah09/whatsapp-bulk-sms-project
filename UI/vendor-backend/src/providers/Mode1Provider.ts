@@ -6,21 +6,21 @@ const getWppConnectUrl = () => (process.env.WPPCONNECT_URL || 'http://localhost:
 export class Mode1Provider implements IWhatsAppProvider {
   async startSession(sessionId: string): Promise<{ qrCode: string }> {
     const baseUrl = getWppConnectUrl();
-    const targetSession = sessionId || 'default';
+    const targetSession = 'default';
     try {
       // 1. Quick check if already connected
       try {
         const stRes = await axios.get(`${baseUrl}/api/status`, {
           params: { session: targetSession },
-          timeout: 8000
+          timeout: 6000
         });
         if (stRes.data?.connected) {
           return { qrCode: '' };
         }
       } catch (e) {}
 
-      // 2. Poll for QR (up to 5 attempts, giving Chromium 15+ seconds to generate QR)
-      const maxRetries = 5;
+      // 2. Poll for QR (up to 8 attempts, giving Chromium up to 25+ seconds to spin up)
+      const maxRetries = 8;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           console.log(`[Mode1Provider] Polling WPPConnect QR for session '${targetSession}' from ${baseUrl}/api/qr (Attempt ${attempt}/${maxRetries})`);
@@ -28,7 +28,7 @@ export class Mode1Provider implements IWhatsAppProvider {
             params: { session: targetSession },
             responseType: 'arraybuffer',
             headers: { Accept: '*/*' },
-            timeout: 15000
+            timeout: 12000
           });
 
           const contentType = String(response.headers['content-type'] || '');
@@ -73,7 +73,7 @@ export class Mode1Provider implements IWhatsAppProvider {
 
   async getStatus(sessionId: string): Promise<'qr_pending' | 'connected' | 'disconnected' | 'failed'> {
     const baseUrl = getWppConnectUrl();
-    const targetSession = sessionId || 'default';
+    const targetSession = 'default';
     try {
       const response = await axios.get(`${baseUrl}/api/status`, {
         params: { session: targetSession },
@@ -82,6 +82,9 @@ export class Mode1Provider implements IWhatsAppProvider {
       const data = response.data;
       if (data && data.connected) {
         return 'connected';
+      }
+      if (data && (data.status === 'QRCODE' || data.status === 'QR_PENDING' || data.status === 'INITIALIZING')) {
+        return 'qr_pending';
       }
       if (data && (data.status === 'CLOSED' || data.status === 'DISCONNECTED')) {
         return 'disconnected';
@@ -104,7 +107,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-message`, {
-        session: sessionId || 'default',
+        session: 'default',
         number: this.formatPhoneNumber(to),
         message
       }, { timeout: 25000 });
@@ -122,7 +125,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-bulk`, {
-        session: sessionId || 'default',
+        session: 'default',
         messages: list.map(item => ({ phone: this.formatPhoneNumber(item.to), message: item.message })),
         delayMs: 2000
       }, { timeout: 60000 });
@@ -146,7 +149,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-photo`, {
-        session: sessionId || 'default',
+        session: 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         caption
@@ -165,7 +168,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-video`, {
-        session: sessionId || 'default',
+        session: 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         caption
@@ -184,7 +187,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-document`, {
-        session: sessionId || 'default',
+        session: 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         filename: filename || 'document.pdf',
@@ -203,7 +206,7 @@ export class Mode1Provider implements IWhatsAppProvider {
   async logoutSession(sessionId: string): Promise<void> {
     const baseUrl = getWppConnectUrl();
     try {
-      await axios.post(`${baseUrl}/api/logout`, { session: sessionId || 'default' }, { timeout: 8000 });
+      await axios.post(`${baseUrl}/api/logout`, { session: 'default' }, { timeout: 8000 });
     } catch (error: any) {
       console.error(`[Mode1Provider] Logout failed on ${baseUrl}:`, error.message);
     }

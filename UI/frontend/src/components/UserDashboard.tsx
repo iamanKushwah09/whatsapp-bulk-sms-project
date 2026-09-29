@@ -144,10 +144,17 @@ export const UserDashboard: React.FC = () => {
       }
 
       const qrRes = await waApi.getSessionQr(currentActiveMode);
-      if (qrRes?.session) {
-        setSession(qrRes.session);
-      } else if (data.current_session) {
-        setSession(data.current_session);
+      const incoming: UserSession | null = qrRes?.session || data.current_session || null;
+      if (incoming) {
+        setSession(prev => {
+          if (isStartingSession && incoming.status === 'disconnected') {
+            return prev;
+          }
+          if (incoming.status === 'qr_pending' && !incoming.qr_code && prev?.qr_code && prev?.mode === currentActiveMode) {
+            return { ...incoming, qr_code: prev.qr_code };
+          }
+          return incoming;
+        });
       }
     } catch (err: any) {
       if (
@@ -205,6 +212,28 @@ export const UserDashboard: React.FC = () => {
       return () => clearInterval(interval);
     }
   }, [token, selectedMode, fetchUserStatus, fetchContactGroups, fetchCampaignHistory]);
+
+  // ─── Active Fast-Polling while QR is Pending Generation ─────────────
+  useEffect(() => {
+    if (!token || !session) return;
+    if (session.mode === selectedMode && session.status === 'qr_pending' && !session.qr_code) {
+      const qrTimer = setInterval(async () => {
+        try {
+          const res = await waApi.getSessionQr(selectedMode);
+          if (res && res.session) {
+            const sess = res.session;
+            setSession(prev => {
+              if (sess.qr_code || sess.status === 'connected') {
+                return sess;
+              }
+              return prev;
+            });
+          }
+        } catch (e) {}
+      }, 2500);
+      return () => clearInterval(qrTimer);
+    }
+  }, [token, session?.status, session?.qr_code, session?.mode, selectedMode]);
 
   // ─── Audience CSV Upload Parser ─────────────────────────────────────
   const handleAudienceCsvChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -403,12 +432,21 @@ export const UserDashboard: React.FC = () => {
   const handleStartSession = async (modeKey: string) => {
     setIsStartingSession(true);
     setError('');
+    // Immediately set session to qr_pending so UI displays the initializing spinner without flicker
+    setSession({
+      id: 0,
+      mode: (modeKey as 'mode1' | 'mode2' | 'mode3') || 'mode1',
+      status: 'qr_pending',
+      qr_code: null,
+      phone_number: '+1234567890',
+      failure_count: 0
+    });
+
     try {
       const res: any = await waApi.startSession(modeKey);
-      if (res.session) {
+      if (res?.session) {
         setSession(res.session);
       }
-      fetchUserStatus(modeKey);
     } catch (err: any) {
       setError(err.response?.data?.error || `Failed to start session on Engine ${modeKey.toUpperCase()}`);
     } finally {

@@ -131,7 +131,7 @@ async function startSession(req, res) {
             });
         }
         const provider = ModeRegistry_1.ModeRegistry.get(selectedMode);
-        const targetSessionId = selectedMode === 'mode2' ? 'default' : `usr_${user.id}_${selectedMode}`;
+        const targetSessionId = (selectedMode === 'mode1' || selectedMode === 'mode2') ? 'default' : `usr_${user.id}_${selectedMode}`;
         let liveStatus = 'disconnected';
         try {
             liveStatus = await provider.getStatus(targetSessionId);
@@ -141,7 +141,13 @@ async function startSession(req, res) {
         if (liveStatus !== 'connected') {
             const qrRes = await provider.startSession(targetSessionId);
             qrCode = qrRes.qrCode || null;
-            liveStatus = qrCode ? 'qr_pending' : (await provider.getStatus(targetSessionId));
+            if (qrCode) {
+                liveStatus = 'qr_pending';
+            }
+            else {
+                const finalStatus = await provider.getStatus(targetSessionId);
+                liveStatus = finalStatus === 'connected' ? 'connected' : 'qr_pending';
+            }
         }
         let sessionRecord = null;
         if ((0, connection_1.isFallback)()) {
@@ -239,21 +245,31 @@ async function getSessionQr(req, res) {
             }
         }
         const sessionMode = requestedMode || (targetSession ? targetSession.mode : 'mode1');
-        const targetSessionId = targetSession ? targetSession.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
-        let liveStatus = 'disconnected';
+        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
+        let liveStatus = targetSession?.status || 'disconnected';
         let currentQr = targetSession?.qr_code || null;
         try {
             const provider = ModeRegistry_1.ModeRegistry.get(sessionMode);
-            liveStatus = await provider.getStatus(targetSessionId);
-            if (liveStatus === 'connected') {
+            const providerStatus = await provider.getStatus(targetSessionId);
+            if (providerStatus === 'connected') {
+                liveStatus = 'connected';
                 currentQr = null;
             }
-            else if (liveStatus === 'qr_pending' || !currentQr) {
+            else if (providerStatus === 'qr_pending' || !currentQr || targetSession?.status === 'qr_pending') {
                 const qrRes = await provider.startSession(targetSessionId);
                 if (qrRes && qrRes.qrCode) {
                     currentQr = qrRes.qrCode;
                     liveStatus = 'qr_pending';
                 }
+                else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
+                    liveStatus = 'qr_pending';
+                }
+                else {
+                    liveStatus = providerStatus;
+                }
+            }
+            else {
+                liveStatus = providerStatus;
             }
             if (targetSession && !(0, connection_1.isFallback)()) {
                 const pool = await (0, connection_1.getDbPool)();
@@ -293,7 +309,7 @@ async function switchMode(req, res) {
             });
         }
         const provider = ModeRegistry_1.ModeRegistry.get(targetMode);
-        const targetSessionId = targetMode === 'mode2' ? 'default' : `usr_${user.id}_${targetMode}`;
+        const targetSessionId = (targetMode === 'mode1' || targetMode === 'mode2') ? 'default' : `usr_${user.id}_${targetMode}`;
         // Check live provider status for target mode first
         let liveStatus = 'disconnected';
         try {
@@ -306,7 +322,13 @@ async function switchMode(req, res) {
             try {
                 const qrRes = await provider.startSession(targetSessionId);
                 currentQr = qrRes.qrCode || null;
-                liveStatus = currentQr ? 'qr_pending' : (await provider.getStatus(targetSessionId));
+                if (currentQr) {
+                    liveStatus = 'qr_pending';
+                }
+                else {
+                    const finalStatus = await provider.getStatus(targetSessionId);
+                    liveStatus = finalStatus === 'connected' ? 'connected' : 'qr_pending';
+                }
             }
             catch (e) { }
         }
@@ -653,7 +675,7 @@ async function getUserUsage(req, res) {
             session = allUserSessions.find(s => s.status === 'connected') || allUserSessions[allUserSessions.length - 1] || null;
         }
         const sessionMode = requestedMode || (session ? session.mode : 'mode1');
-        const targetSessionId = session ? session.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
+        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (session ? session.provider_session_id : `usr_${user.id}_${sessionMode}`);
         let liveStatus = session?.status || 'disconnected';
         try {
             const provider = ModeRegistry_1.ModeRegistry.get(sessionMode);
@@ -909,7 +931,7 @@ async function logoutSession(req, res) {
             }
         }
         const sessionMode = targetSession ? targetSession.mode : (requestedMode || 'mode1');
-        const targetSessionId = targetSession ? targetSession.provider_session_id : (sessionMode === 'mode2' ? 'default' : `usr_${user.id}_${sessionMode}`);
+        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
         try {
             const provider = ModeRegistry_1.ModeRegistry.get(sessionMode);
             await provider.logoutSession(targetSessionId);
