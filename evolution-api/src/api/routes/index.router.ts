@@ -194,10 +194,22 @@ router.get('/assets/*', (req, res) => {
   }
 });
 
+// Instant health check for Render / load balancers
+router.get('/health', (_req, res) => {
+  res.status(HttpStatus.OK).json({ status: 'ok', service: 'evolution-api' });
+});
+
 router
   .use((req, res, next) => telemetry.collectTelemetry(req, res, next))
 
   .get('/', async (req, res) => {
+    let waVersion = '2.3000.1015901307';
+    try {
+      waVersion = (await fetchLatestWaWebVersion({})).version.join('.');
+    } catch {
+      // Fallback if WhatsApp web version fetch is slow or unreachable
+    }
+
     res.status(HttpStatus.OK).json({
       status: HttpStatus.OK,
       message: 'Welcome to the Evolution API, it is working!',
@@ -205,7 +217,7 @@ router
       clientName: databaseConfig.CONNECTION.CLIENT_NAME,
       manager: !serverConfig.DISABLE_MANAGER ? `${req.protocol}://${req.get('host')}/manager` : undefined,
       documentation: `https://doc.evolution-api.com`,
-      whatsappWebVersion: (await fetchLatestWaWebVersion({})).version.join('.'),
+      whatsappWebVersion: waVersion,
     });
   })
   .post('/verify-creds', authGuard['apikey'], async (req, res) => {
