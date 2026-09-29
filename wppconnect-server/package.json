@@ -64,7 +64,8 @@
     "swagger-autogen": "^2.23.7",
     "swagger-ui-express": "^5.0.1",
     "unzipper": "^0.12.3",
-    "winston": "^3.19.0"
+    "winston": "^3.19.0",
+    "@babel/runtime": "^7.29.2"
   },
   "devDependencies": {
     "@babel/cli": "^7.28.6",
@@ -75,7 +76,6 @@
     "@babel/plugin-transform-runtime": "^7.29.0",
     "@babel/preset-env": "^7.29.2",
     "@babel/preset-typescript": "^7.28.5",
-    "@babel/runtime": "^7.29.2",
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
     "@commitlint/cz-commitlint": "^20.5.3",
