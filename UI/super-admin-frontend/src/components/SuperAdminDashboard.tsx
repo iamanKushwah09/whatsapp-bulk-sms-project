@@ -6,8 +6,8 @@ const SUPER_ADMIN_URL = import.meta.env.VITE_SUPER_ADMIN_URL || import.meta.env.
 
 export const SuperAdminDashboard: React.FC = () => {
   const [token, setToken] = useState<string>(localStorage.getItem('super_admin_token') || '');
-  const [email, setEmail] = useState('admin@logicfirst.com');
-  const [password, setPassword] = useState('Admin@123456');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [licenses, setLicenses] = useState<any[]>([]);
   const [modes, setModes] = useState<any[]>([]);
   const [error, setError] = useState('');

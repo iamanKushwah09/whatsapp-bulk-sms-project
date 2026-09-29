@@ -11,7 +11,7 @@ interface ActivationViewProps {
 export const ActivationView: React.FC<ActivationViewProps> = ({ onActivated }) => {
   const [licenseId, setLicenseId] = useState('');
   const [licenseKey, setLicenseKey] = useState('');
-  const [adminPassword, setAdminPassword] = useState('Admin@123456');
+  const [adminPassword, setAdminPassword] = useState('');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 

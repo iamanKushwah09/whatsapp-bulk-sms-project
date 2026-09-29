@@ -31,7 +31,7 @@ export const LicenseBlockedView: React.FC<LicenseBlockedViewProps> = ({
   // Modal new license inputs
   const [newLicenseId, setNewLicenseId] = useState(licenseId || '');
   const [newLicenseKey, setNewLicenseKey] = useState('');
-  const [adminPassword, setAdminPassword] = useState('Admin@123456');
+  const [adminPassword, setAdminPassword] = useState('');
   const [isActivating, setIsActivating] = useState(false);
   const [activationError, setActivationError] = useState('');
   const [activationSuccess, setActivationSuccess] = useState('');
