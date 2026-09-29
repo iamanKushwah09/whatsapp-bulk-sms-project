@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Key, ShieldAlert, CheckCircle2, Shield, RefreshCw, Power, Copy, Check, Edit3, Trash2, Search, X, Sparkles, Zap, Lock, KeyRound, Mail, Loader2, AlertCircle, History, Calendar, Clock } from 'lucide-react';
 
-const SUPER_ADMIN_URL = import.meta.env.VITE_SUPER_ADMIN_URL || import.meta.env.VITE_API_URL || 'http://localhost:4001';
+const SUPER_ADMIN_URL = (import.meta.env.VITE_SUPER_ADMIN_URL || import.meta.env.VITE_API_URL || 'http://localhost:4001').replace(/\/+$/, '');
 
 export const SuperAdminDashboard: React.FC = () => {
   const [token, setToken] = useState<string>(localStorage.getItem('super_admin_token') || '');

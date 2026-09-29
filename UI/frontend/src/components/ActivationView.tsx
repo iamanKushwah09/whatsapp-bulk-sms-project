@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { KeyRound, CheckCircle2 } from 'lucide-react';
 
-const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
+const VENDOR_URL = (import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '');
 
 interface ActivationViewProps {
   onActivated: () => void;

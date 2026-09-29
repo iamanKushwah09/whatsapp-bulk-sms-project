@@ -12,7 +12,7 @@ import type { UserSession } from '../services/whatsappApi';
 import { LicenseBlockedView } from './LicenseBlockedView';
 import { ContactManagerModal } from './ContactManagerModal';
 
-const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
+const VENDOR_URL = (import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '');
 
 type MainTab = 'text' | 'photo' | 'video' | 'document' | 'history';
 type AudienceType = 'single' | 'group' | 'csv' | 'paste';

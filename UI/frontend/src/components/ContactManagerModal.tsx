@@ -6,7 +6,7 @@ import {
   Tag, Phone, Mail, Sparkles, Filter, ChevronRight
 } from 'lucide-react';
 
-const VENDOR_URL = import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001';
+const VENDOR_URL = (import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '');
 
 interface ContactGroup {
   id: number;
