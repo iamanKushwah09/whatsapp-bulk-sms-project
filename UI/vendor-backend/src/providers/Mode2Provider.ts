@@ -1,53 +1,77 @@
 import axios from 'axios';
 import { IWhatsAppProvider } from './IWhatsAppProvider';
 
-const BAILEYS_URL = process.env.BAILEYS_URL || 'http://localhost:3002';
+const getBaileysUrl = () => (process.env.BAILEYS_URL || 'http://localhost:3002').replace(/\/+$/, '');
 
 export class Mode2Provider implements IWhatsAppProvider {
   async startSession(sessionId: string): Promise<{ qrCode: string }> {
-    try {
-      // Map custom session requests to Baileys default session
-      const response = await axios.get(`${BAILEYS_URL}/api/qr`, {
-        params: { format: 'json', session: 'default' }
-      });
-      const data = response.data;
-      if (data.connected && data.authenticated) {
-        return { qrCode: '' };
+    const baseUrl = getBaileysUrl();
+    const maxAttempts = 3;
+    let lastError: any = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        console.log(`[Mode2Provider] Fetching Baileys QR from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
+        const response = await axios.get(`${baseUrl}/api/qr`, {
+          params: { format: 'json', session: 'default' },
+          timeout: 25000,
+          headers: { Accept: 'application/json' }
+        });
+
+        const data = response.data;
+        if (data && data.connected && data.authenticated) {
+          return { qrCode: '' };
+        }
+        if (data && data.qr) {
+          return { qrCode: data.qr };
+        }
+        // If status returned without qr, wait and retry
+      } catch (error: any) {
+        lastError = error;
+        const statusCode = error.response?.status;
+        console.warn(`[Mode2Provider] Attempt ${attempt} failed: ${error.message} (HTTP ${statusCode || 'N/A'})`);
+        if (attempt < maxAttempts) {
+          // Wait 2.5s to allow Render sleep spin-up
+          await new Promise(r => setTimeout(r, 2500));
+        }
       }
-      return { qrCode: data.qr || '' };
-    } catch (error: any) {
-      console.error(`[Mode2Provider] Failed to get Baileys QR:`, error.message);
-      throw new Error(`Failed to initialize session in Baileys: ${error.message}`);
     }
+
+    const errStatus = lastError?.response?.status ? `HTTP ${lastError.response.status}` : lastError?.message;
+    throw new Error(`Failed to initialize session in Baileys: ${errStatus}. Ensure BAILEYS_URL (${baseUrl}) is active.`);
   }
 
   async getStatus(sessionId: string): Promise<'qr_pending' | 'connected' | 'disconnected' | 'failed'> {
+    const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.get(`${BAILEYS_URL}/api/status`, {
-        params: { session: 'default' }
+      const response = await axios.get(`${baseUrl}/api/status`, {
+        params: { session: 'default' },
+        timeout: 10000,
+        headers: { Accept: 'application/json' }
       });
       const data = response.data;
-      if (data.connected) {
+      if (data && data.connected) {
         return 'connected';
       }
-      if (data.status === 'QR_READY') {
+      if (data && (data.status === 'QR_READY' || data.status === 'qr_ready')) {
         return 'qr_pending';
       }
       return 'disconnected';
     } catch (error: any) {
-      console.error(`[Mode2Provider] Failed to get status:`, error.message);
+      console.warn(`[Mode2Provider] Failed to get status from ${baseUrl}:`, error.message);
       return 'disconnected';
     }
   }
 
   async sendMessage(sessionId: string, to: string, message: string): Promise<{ success: boolean; error?: string }> {
+    const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${BAILEYS_URL}/api/send-message`, {
+      const response = await axios.post(`${baseUrl}/api/send-message`, {
         session: 'default',
         number: to,
         message
-      });
-      return { success: response.data.success };
+      }, { timeout: 25000 });
+      return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorMsg = error.response?.data?.error || error.message;
       return { success: false, error: errorMsg };
@@ -55,13 +79,14 @@ export class Mode2Provider implements IWhatsAppProvider {
   }
 
   async sendBulk(sessionId: string, list: { to: string; message: string }[]): Promise<Array<{ to: string; success: boolean }>> {
+    const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${BAILEYS_URL}/api/send-bulk`, {
+      const response = await axios.post(`${baseUrl}/api/send-bulk`, {
         session: 'default',
         numbers: list.map(item => item.to),
         message: list[0]?.message || '',
         delayMs: 2000
-      });
+      }, { timeout: 60000 });
       
       const results = response.data.results || [];
       return list.map(item => {
@@ -72,7 +97,7 @@ export class Mode2Provider implements IWhatsAppProvider {
         };
       });
     } catch (error: any) {
-      console.error(`[Mode2Provider] Bulk sending failed:`, error.message);
+      console.error(`[Mode2Provider] Bulk sending failed on ${baseUrl}:`, error.message);
       return list.map(item => ({ to: item.to, success: false }));
     }
   }
@@ -88,9 +113,10 @@ export class Mode2Provider implements IWhatsAppProvider {
   }
 
   async sendPhoto(sessionId: string, to: string, base64OrUrl: string, caption?: string): Promise<{ success: boolean; error?: string }> {
+    const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${BAILEYS_URL}/api/send-photo`, this.getMediaPayload(to, base64OrUrl, caption));
-      return { success: response.data.success };
+      const response = await axios.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 35000 });
+      return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorObj = error.response?.data?.error;
       const errorMsg = typeof errorObj === 'object'
@@ -101,9 +127,10 @@ export class Mode2Provider implements IWhatsAppProvider {
   }
 
   async sendVideo(sessionId: string, to: string, base64OrUrl: string, caption?: string): Promise<{ success: boolean; error?: string }> {
+    const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${BAILEYS_URL}/api/send-video`, this.getMediaPayload(to, base64OrUrl, caption));
-      return { success: response.data.success };
+      const response = await axios.post(`${baseUrl}/api/send-video`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 45000 });
+      return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorObj = error.response?.data?.error;
       const errorMsg = typeof errorObj === 'object'
@@ -114,13 +141,14 @@ export class Mode2Provider implements IWhatsAppProvider {
   }
 
   async sendDocument(sessionId: string, to: string, base64OrUrl: string, filename?: string, caption?: string): Promise<{ success: boolean; error?: string }> {
+    const baseUrl = getBaileysUrl();
     try {
       const payload = {
         ...this.getMediaPayload(to, base64OrUrl, caption),
         filename: filename || 'document.pdf'
       };
-      const response = await axios.post(`${BAILEYS_URL}/api/send-document`, payload);
-      return { success: response.data.success };
+      const response = await axios.post(`${baseUrl}/api/send-document`, payload, { timeout: 45000 });
+      return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorObj = error.response?.data?.error;
       const errorMsg = typeof errorObj === 'object'
@@ -131,10 +159,11 @@ export class Mode2Provider implements IWhatsAppProvider {
   }
 
   async logoutSession(sessionId: string): Promise<void> {
+    const baseUrl = getBaileysUrl();
     try {
-      await axios.post(`${BAILEYS_URL}/api/logout`, {
+      await axios.post(`${baseUrl}/api/logout`, {
         session: 'default'
-      });
+      }, { timeout: 15000 });
       console.log(`[Mode2Provider] Baileys session logged out.`);
     } catch (error: any) {
       console.error(`[Mode2Provider] Failed to logout Baileys session:`, error.message);

@@ -5,31 +5,33 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Mode1Provider = void 0;
 const axios_1 = __importDefault(require("axios"));
-const WPPCONNECT_URL = process.env.WPPCONNECT_URL || 'http://localhost:21465';
+const getWppConnectUrl = () => (process.env.WPPCONNECT_URL || 'http://localhost:21465').replace(/\/+$/, '');
 class Mode1Provider {
     async startSession(sessionId) {
+        const baseUrl = getWppConnectUrl();
         const targetSession = sessionId || 'default';
         try {
             // 1. Quick check if already connected
             try {
-                const stRes = await axios_1.default.get(`${WPPCONNECT_URL}/api/status`, {
+                const stRes = await axios_1.default.get(`${baseUrl}/api/status`, {
                     params: { session: targetSession },
-                    timeout: 3000
+                    timeout: 8000
                 });
                 if (stRes.data?.connected) {
                     return { qrCode: '' };
                 }
             }
             catch (e) { }
-            // 2. Poll for QR (max 2 quick attempts, 4500ms timeout) so UI never hangs
-            const maxRetries = 2;
-            for (let attempt = 0; attempt < maxRetries; attempt++) {
+            // 2. Poll for QR (up to 5 attempts, giving Chromium 15+ seconds to generate QR)
+            const maxRetries = 5;
+            for (let attempt = 1; attempt <= maxRetries; attempt++) {
                 try {
-                    const response = await axios_1.default.get(`${WPPCONNECT_URL}/api/qr`, {
+                    console.log(`[Mode1Provider] Polling WPPConnect QR for session '${targetSession}' from ${baseUrl}/api/qr (Attempt ${attempt}/${maxRetries})`);
+                    const response = await axios_1.default.get(`${baseUrl}/api/qr`, {
                         params: { session: targetSession },
                         responseType: 'arraybuffer',
                         headers: { Accept: '*/*' },
-                        timeout: 4500
+                        timeout: 15000
                     });
                     const contentType = String(response.headers['content-type'] || '');
                     // If it returned a PNG image
@@ -49,32 +51,38 @@ class Mode1Provider {
                         if (json.urlcode) {
                             return { qrCode: json.urlcode };
                         }
+                        if (json.status === 'INITIALIZING') {
+                            console.log(`[Mode1Provider] WPPConnect browser is initializing... Waiting before next poll.`);
+                        }
                     }
                 }
-                catch (e) { }
-                if (attempt < maxRetries - 1) {
-                    await new Promise(r => setTimeout(r, 800));
+                catch (e) {
+                    console.warn(`[Mode1Provider] Attempt ${attempt} failed:`, e.message);
+                }
+                if (attempt < maxRetries) {
+                    await new Promise(r => setTimeout(r, 2000));
                 }
             }
             return { qrCode: '' };
         }
         catch (error) {
-            console.error(`[Mode1Provider] Failed to start session:`, error.message);
+            console.error(`[Mode1Provider] Failed to start session on ${baseUrl}:`, error.message);
             return { qrCode: '' };
         }
     }
     async getStatus(sessionId) {
+        const baseUrl = getWppConnectUrl();
         const targetSession = sessionId || 'default';
         try {
-            const response = await axios_1.default.get(`${WPPCONNECT_URL}/api/status`, {
+            const response = await axios_1.default.get(`${baseUrl}/api/status`, {
                 params: { session: targetSession },
-                timeout: 3500
+                timeout: 8000
             });
             const data = response.data;
-            if (data.connected) {
+            if (data && data.connected) {
                 return 'connected';
             }
-            if (data.status === 'CLOSED' || data.status === 'DISCONNECTED') {
+            if (data && (data.status === 'CLOSED' || data.status === 'DISCONNECTED')) {
                 return 'disconnected';
             }
             return 'qr_pending';
@@ -91,12 +99,13 @@ class Mode1Provider {
         return clean;
     }
     async sendMessage(sessionId, to, message) {
+        const baseUrl = getWppConnectUrl();
         try {
-            const response = await axios_1.default.post(`${WPPCONNECT_URL}/api/send-message`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-message`, {
                 session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 message
-            }, { timeout: 15000 });
+            }, { timeout: 25000 });
             return { success: response.data.success || response.data.status === 'SENT' };
         }
         catch (error) {
@@ -108,8 +117,9 @@ class Mode1Provider {
         }
     }
     async sendBulk(sessionId, list) {
+        const baseUrl = getWppConnectUrl();
         try {
-            const response = await axios_1.default.post(`${WPPCONNECT_URL}/api/send-bulk`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-bulk`, {
                 session: sessionId || 'default',
                 messages: list.map(item => ({ phone: this.formatPhoneNumber(item.to), message: item.message })),
                 delayMs: 2000
@@ -125,18 +135,19 @@ class Mode1Provider {
             });
         }
         catch (error) {
-            console.error(`[Mode1Provider] Bulk sending failed:`, error.message);
+            console.error(`[Mode1Provider] Bulk sending failed on ${baseUrl}:`, error.message);
             return list.map(item => ({ to: item.to, success: false }));
         }
     }
     async sendPhoto(sessionId, to, base64OrUrl, caption) {
+        const baseUrl = getWppConnectUrl();
         try {
-            const response = await axios_1.default.post(`${WPPCONNECT_URL}/api/send-photo`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-photo`, {
                 session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
                 caption
-            }, { timeout: 30000 });
+            }, { timeout: 35000 });
             return { success: response.data.success || response.data.status === 'SENT' };
         }
         catch (error) {
@@ -148,8 +159,9 @@ class Mode1Provider {
         }
     }
     async sendVideo(sessionId, to, base64OrUrl, caption) {
+        const baseUrl = getWppConnectUrl();
         try {
-            const response = await axios_1.default.post(`${WPPCONNECT_URL}/api/send-video`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-video`, {
                 session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
@@ -166,14 +178,15 @@ class Mode1Provider {
         }
     }
     async sendDocument(sessionId, to, base64OrUrl, filename, caption) {
+        const baseUrl = getWppConnectUrl();
         try {
-            const response = await axios_1.default.post(`${WPPCONNECT_URL}/api/send-document`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-document`, {
                 session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
                 filename: filename || 'document.pdf',
                 caption
-            }, { timeout: 30000 });
+            }, { timeout: 45000 });
             return { success: response.data.success || response.data.status === 'SENT' };
         }
         catch (error) {
@@ -185,11 +198,12 @@ class Mode1Provider {
         }
     }
     async logoutSession(sessionId) {
+        const baseUrl = getWppConnectUrl();
         try {
-            await axios_1.default.post(`${WPPCONNECT_URL}/api/logout`, { session: sessionId || 'default' }, { timeout: 5000 });
+            await axios_1.default.post(`${baseUrl}/api/logout`, { session: sessionId || 'default' }, { timeout: 8000 });
         }
         catch (error) {
-            console.error(`[Mode1Provider] Logout failed:`, error.message);
+            console.error(`[Mode1Provider] Logout failed on ${baseUrl}:`, error.message);
         }
     }
 }

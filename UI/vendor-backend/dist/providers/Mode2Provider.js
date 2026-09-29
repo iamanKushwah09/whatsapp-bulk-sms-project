@@ -5,52 +5,73 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Mode2Provider = void 0;
 const axios_1 = __importDefault(require("axios"));
-const BAILEYS_URL = process.env.BAILEYS_URL || 'http://localhost:3002';
+const getBaileysUrl = () => (process.env.BAILEYS_URL || 'http://localhost:3002').replace(/\/+$/, '');
 class Mode2Provider {
     async startSession(sessionId) {
-        try {
-            // Map custom session requests to Baileys default session
-            const response = await axios_1.default.get(`${BAILEYS_URL}/api/qr`, {
-                params: { format: 'json', session: 'default' }
-            });
-            const data = response.data;
-            if (data.connected && data.authenticated) {
-                return { qrCode: '' };
+        const baseUrl = getBaileysUrl();
+        const maxAttempts = 3;
+        let lastError = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                console.log(`[Mode2Provider] Fetching Baileys QR from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
+                const response = await axios_1.default.get(`${baseUrl}/api/qr`, {
+                    params: { format: 'json', session: 'default' },
+                    timeout: 25000,
+                    headers: { Accept: 'application/json' }
+                });
+                const data = response.data;
+                if (data && data.connected && data.authenticated) {
+                    return { qrCode: '' };
+                }
+                if (data && data.qr) {
+                    return { qrCode: data.qr };
+                }
+                // If status returned without qr, wait and retry
             }
-            return { qrCode: data.qr || '' };
+            catch (error) {
+                lastError = error;
+                const statusCode = error.response?.status;
+                console.warn(`[Mode2Provider] Attempt ${attempt} failed: ${error.message} (HTTP ${statusCode || 'N/A'})`);
+                if (attempt < maxAttempts) {
+                    // Wait 2.5s to allow Render sleep spin-up
+                    await new Promise(r => setTimeout(r, 2500));
+                }
+            }
         }
-        catch (error) {
-            console.error(`[Mode2Provider] Failed to get Baileys QR:`, error.message);
-            throw new Error(`Failed to initialize session in Baileys: ${error.message}`);
-        }
+        const errStatus = lastError?.response?.status ? `HTTP ${lastError.response.status}` : lastError?.message;
+        throw new Error(`Failed to initialize session in Baileys: ${errStatus}. Ensure BAILEYS_URL (${baseUrl}) is active.`);
     }
     async getStatus(sessionId) {
+        const baseUrl = getBaileysUrl();
         try {
-            const response = await axios_1.default.get(`${BAILEYS_URL}/api/status`, {
-                params: { session: 'default' }
+            const response = await axios_1.default.get(`${baseUrl}/api/status`, {
+                params: { session: 'default' },
+                timeout: 10000,
+                headers: { Accept: 'application/json' }
             });
             const data = response.data;
-            if (data.connected) {
+            if (data && data.connected) {
                 return 'connected';
             }
-            if (data.status === 'QR_READY') {
+            if (data && (data.status === 'QR_READY' || data.status === 'qr_ready')) {
                 return 'qr_pending';
             }
             return 'disconnected';
         }
         catch (error) {
-            console.error(`[Mode2Provider] Failed to get status:`, error.message);
+            console.warn(`[Mode2Provider] Failed to get status from ${baseUrl}:`, error.message);
             return 'disconnected';
         }
     }
     async sendMessage(sessionId, to, message) {
+        const baseUrl = getBaileysUrl();
         try {
-            const response = await axios_1.default.post(`${BAILEYS_URL}/api/send-message`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-message`, {
                 session: 'default',
                 number: to,
                 message
-            });
-            return { success: response.data.success };
+            }, { timeout: 25000 });
+            return { success: Boolean(response.data.success) };
         }
         catch (error) {
             const errorMsg = error.response?.data?.error || error.message;
@@ -58,13 +79,14 @@ class Mode2Provider {
         }
     }
     async sendBulk(sessionId, list) {
+        const baseUrl = getBaileysUrl();
         try {
-            const response = await axios_1.default.post(`${BAILEYS_URL}/api/send-bulk`, {
+            const response = await axios_1.default.post(`${baseUrl}/api/send-bulk`, {
                 session: 'default',
                 numbers: list.map(item => item.to),
                 message: list[0]?.message || '',
                 delayMs: 2000
-            });
+            }, { timeout: 60000 });
             const results = response.data.results || [];
             return list.map(item => {
                 const found = results.find((r) => r.number === item.to);
@@ -75,7 +97,7 @@ class Mode2Provider {
             });
         }
         catch (error) {
-            console.error(`[Mode2Provider] Bulk sending failed:`, error.message);
+            console.error(`[Mode2Provider] Bulk sending failed on ${baseUrl}:`, error.message);
             return list.map(item => ({ to: item.to, success: false }));
         }
     }
@@ -89,9 +111,10 @@ class Mode2Provider {
         };
     }
     async sendPhoto(sessionId, to, base64OrUrl, caption) {
+        const baseUrl = getBaileysUrl();
         try {
-            const response = await axios_1.default.post(`${BAILEYS_URL}/api/send-photo`, this.getMediaPayload(to, base64OrUrl, caption));
-            return { success: response.data.success };
+            const response = await axios_1.default.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 35000 });
+            return { success: Boolean(response.data.success) };
         }
         catch (error) {
             const errorObj = error.response?.data?.error;
@@ -102,9 +125,10 @@ class Mode2Provider {
         }
     }
     async sendVideo(sessionId, to, base64OrUrl, caption) {
+        const baseUrl = getBaileysUrl();
         try {
-            const response = await axios_1.default.post(`${BAILEYS_URL}/api/send-video`, this.getMediaPayload(to, base64OrUrl, caption));
-            return { success: response.data.success };
+            const response = await axios_1.default.post(`${baseUrl}/api/send-video`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 45000 });
+            return { success: Boolean(response.data.success) };
         }
         catch (error) {
             const errorObj = error.response?.data?.error;
@@ -115,13 +139,14 @@ class Mode2Provider {
         }
     }
     async sendDocument(sessionId, to, base64OrUrl, filename, caption) {
+        const baseUrl = getBaileysUrl();
         try {
             const payload = {
                 ...this.getMediaPayload(to, base64OrUrl, caption),
                 filename: filename || 'document.pdf'
             };
-            const response = await axios_1.default.post(`${BAILEYS_URL}/api/send-document`, payload);
-            return { success: response.data.success };
+            const response = await axios_1.default.post(`${baseUrl}/api/send-document`, payload, { timeout: 45000 });
+            return { success: Boolean(response.data.success) };
         }
         catch (error) {
             const errorObj = error.response?.data?.error;
@@ -132,10 +157,11 @@ class Mode2Provider {
         }
     }
     async logoutSession(sessionId) {
+        const baseUrl = getBaileysUrl();
         try {
-            await axios_1.default.post(`${BAILEYS_URL}/api/logout`, {
+            await axios_1.default.post(`${baseUrl}/api/logout`, {
                 session: 'default'
-            });
+            }, { timeout: 15000 });
             console.log(`[Mode2Provider] Baileys session logged out.`);
         }
         catch (error) {

@@ -28,6 +28,14 @@ app.use((_req, res, next) => {
 	next()
 })
 
+// Normalize double slashes in paths
+app.use((req, _res, next) => {
+	if (req.url.includes('//')) {
+		req.url = req.url.replace(/\/{2,}/g, '/')
+	}
+	next()
+})
+
 app.use(express.json({ limit: '100mb' }))
 app.use(express.urlencoded({ extended: true, limit: '100mb' }))
 
