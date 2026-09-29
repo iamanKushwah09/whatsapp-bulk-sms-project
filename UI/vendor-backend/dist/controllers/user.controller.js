@@ -256,16 +256,31 @@ async function getSessionQr(req, res) {
                 currentQr = null;
             }
             else if (providerStatus === 'qr_pending' || !currentQr || targetSession?.status === 'qr_pending') {
-                const qrRes = await provider.startSession(targetSessionId);
-                if (qrRes && qrRes.qrCode) {
-                    currentQr = qrRes.qrCode;
-                    liveStatus = 'qr_pending';
-                }
-                else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
-                    liveStatus = 'qr_pending';
+                if (typeof provider.fetchQr === 'function') {
+                    const qrRes = await provider.fetchQr(targetSessionId);
+                    if (qrRes.qrCode) {
+                        currentQr = qrRes.qrCode;
+                        liveStatus = 'qr_pending';
+                    }
+                    else if (targetSession?.status === 'qr_pending') {
+                        liveStatus = 'qr_pending';
+                    }
+                    else {
+                        liveStatus = providerStatus;
+                    }
                 }
                 else {
-                    liveStatus = providerStatus;
+                    const qrRes = await provider.startSession(targetSessionId);
+                    if (qrRes && qrRes.qrCode) {
+                        currentQr = qrRes.qrCode;
+                        liveStatus = 'qr_pending';
+                    }
+                    else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
+                        liveStatus = 'qr_pending';
+                    }
+                    else {
+                        liveStatus = providerStatus;
+                    }
                 }
             }
             else {
@@ -300,7 +315,7 @@ async function switchMode(req, res) {
         if (!user)
             return res.status(401).json({ error: 'Unauthorized' });
         const { newMode } = req.body;
-        const targetMode = (newMode || 'mode2').toLowerCase();
+        const targetMode = (newMode || 'mode1').toLowerCase();
         // Refresh phone home status to get real-time global kill-switch updates
         await (0, phoneHome_service_1.performPhoneHomeCheck)();
         if (!(0, phoneHome_service_1.isModeAllowed)(targetMode)) {
@@ -308,37 +323,42 @@ async function switchMode(req, res) {
                 error: `Mode '${targetMode}' is either disabled globally or not permitted on your reseller's license`
             });
         }
-        const provider = ModeRegistry_1.ModeRegistry.get(targetMode);
         const targetSessionId = (targetMode === 'mode1' || targetMode === 'mode2') ? 'default' : `usr_${user.id}_${targetMode}`;
-        // Check live provider status for target mode first
-        let liveStatus = 'disconnected';
-        try {
-            liveStatus = await provider.getStatus(targetSessionId);
-        }
-        catch (e) { }
-        let currentQr = null;
-        // If not connected, initialize and request QR
-        if (liveStatus !== 'connected') {
-            try {
-                const qrRes = await provider.startSession(targetSessionId);
-                currentQr = qrRes.qrCode || null;
-                if (currentQr) {
-                    liveStatus = 'qr_pending';
-                }
-                else {
-                    const finalStatus = await provider.getStatus(targetSessionId);
-                    liveStatus = finalStatus === 'connected' ? 'connected' : 'qr_pending';
-                }
-            }
-            catch (e) { }
-        }
+        // Look up existing session record for this user and mode
         let sessionRecord = null;
         if ((0, connection_1.isFallback)()) {
-            sessionRecord = connection_1.fallbackDb.sessions.find(s => s.user_id === user.id && s.mode === targetMode);
+            sessionRecord = connection_1.fallbackDb.sessions.find(s => s.user_id === user.id && s.mode === targetMode) || null;
+        }
+        else {
+            const pool = await (0, connection_1.getDbPool)();
+            if (pool) {
+                const [rows] = await pool.query('SELECT * FROM sessions WHERE user_id = ? AND mode = ? ORDER BY id DESC LIMIT 1', [user.id, targetMode]);
+                if (rows.length > 0)
+                    sessionRecord = rows[0];
+            }
+        }
+        // Quick non-blocking live status check
+        let liveStatus = sessionRecord?.status || 'disconnected';
+        let currentQr = sessionRecord?.qr_code || null;
+        try {
+            const provider = ModeRegistry_1.ModeRegistry.get(targetMode);
+            const providerStatus = await provider.getStatus(targetSessionId);
+            if (providerStatus === 'connected') {
+                liveStatus = 'connected';
+                currentQr = null;
+            }
+            else if (providerStatus === 'qr_pending') {
+                liveStatus = 'qr_pending';
+            }
+            else {
+                liveStatus = providerStatus;
+            }
+        }
+        catch (e) { }
+        if ((0, connection_1.isFallback)()) {
             if (sessionRecord) {
                 sessionRecord.status = liveStatus;
                 sessionRecord.qr_code = currentQr;
-                sessionRecord.provider_session_id = targetSessionId;
                 sessionRecord.last_active_at = new Date().toISOString();
             }
             else {
@@ -361,9 +381,7 @@ async function switchMode(req, res) {
         else {
             const pool = await (0, connection_1.getDbPool)();
             if (pool) {
-                const [existing] = await pool.query('SELECT * FROM sessions WHERE user_id = ? AND mode = ? ORDER BY id DESC LIMIT 1', [user.id, targetMode]);
-                if (existing.length > 0) {
-                    sessionRecord = existing[0];
+                if (sessionRecord) {
                     await pool.query('UPDATE sessions SET status = ?, qr_code = ?, provider_session_id = ?, last_active_at = ? WHERE id = ?', [liveStatus, currentQr, targetSessionId, new Date(), sessionRecord.id]);
                     sessionRecord.status = liveStatus;
                     sessionRecord.qr_code = currentQr;

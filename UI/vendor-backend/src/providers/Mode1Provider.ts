@@ -1,9 +1,18 @@
 import axios from 'axios';
 import { IWhatsAppProvider } from './IWhatsAppProvider';
 
-const getWppConnectUrl = () => (process.env.WPPCONNECT_URL || 'http://localhost:21465').replace(/\/+$/, '');
+const getWppConnectUrl = () => (
+  process.env.WPPCONNECT_URL ||
+  process.env.MODE1_WPPCONNECT_URL ||
+  process.env.WPP_CONNECT_URL ||
+  'http://localhost:21465'
+).trim().replace(/\/+$/, '');
 
 export class Mode1Provider implements IWhatsAppProvider {
+  /**
+   * Non-blocking session initializer:
+   * Quickly triggers browser startup on WPPConnect and returns within 3-5 seconds.
+   */
   async startSession(sessionId: string): Promise<{ qrCode: string }> {
     const baseUrl = getWppConnectUrl();
     const targetSession = 'default';
@@ -12,62 +21,103 @@ export class Mode1Provider implements IWhatsAppProvider {
       try {
         const stRes = await axios.get(`${baseUrl}/api/status`, {
           params: { session: targetSession },
-          timeout: 6000
+          timeout: 4000
         });
         if (stRes.data?.connected) {
           return { qrCode: '' };
         }
       } catch (e) {}
 
-      // 2. Poll for QR (up to 8 attempts, giving Chromium up to 25+ seconds to spin up)
-      const maxRetries = 8;
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // 2. Trigger session start on WPPConnect (/api/qr triggers opendata in wppconnect)
+      for (let attempt = 1; attempt <= 2; attempt++) {
         try {
-          console.log(`[Mode1Provider] Polling WPPConnect QR for session '${targetSession}' from ${baseUrl}/api/qr (Attempt ${attempt}/${maxRetries})`);
+          console.log(`[Mode1Provider] Initializing WPPConnect QR trigger (${baseUrl}/api/qr) Attempt ${attempt}/2`);
           const response = await axios.get(`${baseUrl}/api/qr`, {
             params: { session: targetSession },
             responseType: 'arraybuffer',
             headers: { Accept: '*/*' },
-            timeout: 12000
+            timeout: 5000
           });
 
-          const contentType = String(response.headers['content-type'] || '');
+          const contentType = String(response.headers['content-type'] || '').toLowerCase();
+          const buffer = Buffer.from(response.data);
+          const isPng = buffer.length > 4 && buffer.slice(0, 4).toString('hex') === '89504e47';
 
-          // If it returned a PNG image
-          if (contentType.includes('image/')) {
-            const base64 = Buffer.from(response.data).toString('base64');
-            return { qrCode: `data:${contentType};base64,${base64}` };
+          if (contentType.includes('image/') || isPng) {
+            const base64 = buffer.toString('base64');
+            const mime = contentType.includes('image/') ? contentType : 'image/png';
+            return { qrCode: `data:${mime};base64,${base64}` };
           }
 
-          if (contentType.includes('application/json')) {
-            const jsonStr = Buffer.from(response.data).toString('utf8');
-            const json = JSON.parse(jsonStr);
-            if (json.connected) {
-              return { qrCode: '' };
-            }
+          if (contentType.includes('application/json') || buffer.toString('utf8').trim().startsWith('{')) {
+            const json = JSON.parse(buffer.toString('utf8'));
+            if (json.connected) return { qrCode: '' };
             if (json.qrcode) {
               return { qrCode: json.qrcode.startsWith('data:') ? json.qrcode : `data:image/png;base64,${json.qrcode}` };
             }
-            if (json.urlcode) {
-              return { qrCode: json.urlcode };
-            }
-            if (json.status === 'INITIALIZING') {
-              console.log(`[Mode1Provider] WPPConnect browser is initializing... Waiting before next poll.`);
-            }
+            if (json.urlcode) return { qrCode: json.urlcode };
           }
         } catch (e: any) {
-          console.warn(`[Mode1Provider] Attempt ${attempt} failed:`, e.message);
+          console.warn(`[Mode1Provider] Attempt ${attempt} notice:`, e.message);
         }
 
-        if (attempt < maxRetries) {
-          await new Promise(r => setTimeout(r, 2000));
+        if (attempt < 2) {
+          await new Promise(r => setTimeout(r, 1200));
         }
       }
 
+      // Browser launch is now triggered in background; return so frontend can start fast-polling
       return { qrCode: '' };
     } catch (error: any) {
-      console.error(`[Mode1Provider] Failed to start session on ${baseUrl}:`, error.message);
+      console.error(`[Mode1Provider] Failed to trigger session on ${baseUrl}:`, error.message);
       return { qrCode: '' };
+    }
+  }
+
+  /**
+   * Lightweight single-call QR fetcher for live polling
+   */
+  async fetchQr(sessionId: string): Promise<{ qrCode: string; status: 'qr_pending' | 'connected' | 'disconnected' }> {
+    const baseUrl = getWppConnectUrl();
+    const targetSession = 'default';
+    try {
+      const response = await axios.get(`${baseUrl}/api/qr`, {
+        params: { session: targetSession },
+        responseType: 'arraybuffer',
+        headers: { Accept: '*/*' },
+        timeout: 4500
+      });
+
+      const contentType = String(response.headers['content-type'] || '').toLowerCase();
+      const buffer = Buffer.from(response.data);
+      const isPng = buffer.length > 4 && buffer.slice(0, 4).toString('hex') === '89504e47';
+
+      if (contentType.includes('image/') || isPng) {
+        const base64 = buffer.toString('base64');
+        const mime = contentType.includes('image/') ? contentType : 'image/png';
+        return { qrCode: `data:${mime};base64,${base64}`, status: 'qr_pending' };
+      }
+
+      if (contentType.includes('application/json') || buffer.toString('utf8').trim().startsWith('{')) {
+        const json = JSON.parse(buffer.toString('utf8'));
+        if (json.connected) {
+          return { qrCode: '', status: 'connected' };
+        }
+        if (json.qrcode) {
+          const qr = json.qrcode.startsWith('data:') ? json.qrcode : `data:image/png;base64,${json.qrcode}`;
+          return { qrCode: qr, status: 'qr_pending' };
+        }
+        if (json.urlcode) {
+          return { qrCode: json.urlcode, status: 'qr_pending' };
+        }
+        if (json.status === 'INITIALIZING' || json.status === 'QRCODE' || json.status === 'QR_PENDING') {
+          return { qrCode: '', status: 'qr_pending' };
+        }
+      }
+
+      return { qrCode: '', status: 'qr_pending' };
+    } catch (e: any) {
+      return { qrCode: '', status: 'qr_pending' };
     }
   }
 
@@ -77,7 +127,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     try {
       const response = await axios.get(`${baseUrl}/api/status`, {
         params: { session: targetSession },
-        timeout: 8000
+        timeout: 5000
       });
       const data = response.data;
       if (data && data.connected) {

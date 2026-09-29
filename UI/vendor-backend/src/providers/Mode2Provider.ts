@@ -1,7 +1,11 @@
 import axios from 'axios';
 import { IWhatsAppProvider } from './IWhatsAppProvider';
 
-const getBaileysUrl = () => (process.env.BAILEYS_URL || 'http://localhost:3002').replace(/\/+$/, '');
+const getBaileysUrl = () => (
+  process.env.BAILEYS_URL ||
+  process.env.MODE2_BAILEYS_URL ||
+  'http://localhost:3002'
+).trim().replace(/\/+$/, '');
 
 export class Mode2Provider implements IWhatsAppProvider {
   async startSession(sessionId: string): Promise<{ qrCode: string }> {
@@ -14,7 +18,7 @@ export class Mode2Provider implements IWhatsAppProvider {
         console.log(`[Mode2Provider] Fetching Baileys QR from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
         const response = await axios.get(`${baseUrl}/api/qr`, {
           params: { format: 'json', session: 'default' },
-          timeout: 25000,
+          timeout: 10000,
           headers: { Accept: 'application/json' }
         });
 
@@ -25,14 +29,12 @@ export class Mode2Provider implements IWhatsAppProvider {
         if (data && data.qr) {
           return { qrCode: data.qr };
         }
-        // If status returned without qr, wait and retry
       } catch (error: any) {
         lastError = error;
         const statusCode = error.response?.status;
         console.warn(`[Mode2Provider] Attempt ${attempt} failed: ${error.message} (HTTP ${statusCode || 'N/A'})`);
         if (attempt < maxAttempts) {
-          // Wait 2.5s to allow Render sleep spin-up
-          await new Promise(r => setTimeout(r, 2500));
+          await new Promise(r => setTimeout(r, 1500));
         }
       }
     }
@@ -41,12 +43,33 @@ export class Mode2Provider implements IWhatsAppProvider {
     throw new Error(`Failed to initialize session in Baileys: ${errStatus}. Ensure BAILEYS_URL (${baseUrl}) is active.`);
   }
 
+  async fetchQr(sessionId: string): Promise<{ qrCode: string; status: 'qr_pending' | 'connected' | 'disconnected' }> {
+    const baseUrl = getBaileysUrl();
+    try {
+      const response = await axios.get(`${baseUrl}/api/qr`, {
+        params: { format: 'json', session: 'default' },
+        timeout: 4500,
+        headers: { Accept: 'application/json' }
+      });
+      const data = response.data;
+      if (data && data.connected && data.authenticated) {
+        return { qrCode: '', status: 'connected' };
+      }
+      if (data && data.qr) {
+        return { qrCode: data.qr, status: 'qr_pending' };
+      }
+      return { qrCode: '', status: 'qr_pending' };
+    } catch (e: any) {
+      return { qrCode: '', status: 'qr_pending' };
+    }
+  }
+
   async getStatus(sessionId: string): Promise<'qr_pending' | 'connected' | 'disconnected' | 'failed'> {
     const baseUrl = getBaileysUrl();
     try {
       const response = await axios.get(`${baseUrl}/api/status`, {
         params: { session: 'default' },
-        timeout: 10000,
+        timeout: 5000,
         headers: { Accept: 'application/json' }
       });
       const data = response.data;

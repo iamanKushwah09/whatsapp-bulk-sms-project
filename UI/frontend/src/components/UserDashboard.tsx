@@ -457,18 +457,19 @@ export const UserDashboard: React.FC = () => {
   const handleSwitchMode = async (newMode: string) => {
     if (newMode === selectedMode || isSwitchingMode) return;
     setIsSwitchingMode(true);
+    setError('');
+    setSelectedMode(newMode);
+
     try {
-      setSelectedMode(newMode);
-      setSession(null); // Clear previous mode session immediately
       const res = await waApi.switchSessionMode(newMode);
       if (res?.session) {
         setSession(res.session);
       }
-      fetchUserStatus(newMode);
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to switch mode');
+      console.warn('[UserDashboard] Switch mode notice:', err.message);
     } finally {
       setIsSwitchingMode(false);
+      fetchUserStatus(newMode);
     }
   };
 

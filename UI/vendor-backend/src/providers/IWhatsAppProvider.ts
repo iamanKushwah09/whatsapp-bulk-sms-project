@@ -7,5 +7,6 @@ export interface IWhatsAppProvider {
   sendVideo(sessionId: string, to: string, base64OrUrl: string, caption?: string): Promise<{ success: boolean; error?: string }>;
   sendDocument(sessionId: string, to: string, base64OrUrl: string, filename?: string, caption?: string): Promise<{ success: boolean; error?: string }>;
   logoutSession(sessionId: string): Promise<void>;
+  fetchQr?(sessionId: string): Promise<{ qrCode: string; status?: 'qr_pending' | 'connected' | 'disconnected' }>;
 }
 

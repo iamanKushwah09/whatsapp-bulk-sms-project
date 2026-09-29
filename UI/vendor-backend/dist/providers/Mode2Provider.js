@@ -5,7 +5,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Mode2Provider = void 0;
 const axios_1 = __importDefault(require("axios"));
-const getBaileysUrl = () => (process.env.BAILEYS_URL || 'http://localhost:3002').replace(/\/+$/, '');
+const getBaileysUrl = () => (process.env.BAILEYS_URL ||
+    process.env.MODE2_BAILEYS_URL ||
+    'http://localhost:3002').trim().replace(/\/+$/, '');
 class Mode2Provider {
     async startSession(sessionId) {
         const baseUrl = getBaileysUrl();
@@ -16,7 +18,7 @@ class Mode2Provider {
                 console.log(`[Mode2Provider] Fetching Baileys QR from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
                 const response = await axios_1.default.get(`${baseUrl}/api/qr`, {
                     params: { format: 'json', session: 'default' },
-                    timeout: 25000,
+                    timeout: 10000,
                     headers: { Accept: 'application/json' }
                 });
                 const data = response.data;
@@ -26,27 +28,46 @@ class Mode2Provider {
                 if (data && data.qr) {
                     return { qrCode: data.qr };
                 }
-                // If status returned without qr, wait and retry
             }
             catch (error) {
                 lastError = error;
                 const statusCode = error.response?.status;
                 console.warn(`[Mode2Provider] Attempt ${attempt} failed: ${error.message} (HTTP ${statusCode || 'N/A'})`);
                 if (attempt < maxAttempts) {
-                    // Wait 2.5s to allow Render sleep spin-up
-                    await new Promise(r => setTimeout(r, 2500));
+                    await new Promise(r => setTimeout(r, 1500));
                 }
             }
         }
         const errStatus = lastError?.response?.status ? `HTTP ${lastError.response.status}` : lastError?.message;
         throw new Error(`Failed to initialize session in Baileys: ${errStatus}. Ensure BAILEYS_URL (${baseUrl}) is active.`);
     }
+    async fetchQr(sessionId) {
+        const baseUrl = getBaileysUrl();
+        try {
+            const response = await axios_1.default.get(`${baseUrl}/api/qr`, {
+                params: { format: 'json', session: 'default' },
+                timeout: 4500,
+                headers: { Accept: 'application/json' }
+            });
+            const data = response.data;
+            if (data && data.connected && data.authenticated) {
+                return { qrCode: '', status: 'connected' };
+            }
+            if (data && data.qr) {
+                return { qrCode: data.qr, status: 'qr_pending' };
+            }
+            return { qrCode: '', status: 'qr_pending' };
+        }
+        catch (e) {
+            return { qrCode: '', status: 'qr_pending' };
+        }
+    }
     async getStatus(sessionId) {
         const baseUrl = getBaileysUrl();
         try {
             const response = await axios_1.default.get(`${baseUrl}/api/status`, {
                 params: { session: 'default' },
-                timeout: 10000,
+                timeout: 5000,
                 headers: { Accept: 'application/json' }
             });
             const data = response.data;
