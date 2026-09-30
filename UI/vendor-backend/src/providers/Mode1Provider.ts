@@ -33,10 +33,10 @@ export class Mode1Provider implements IWhatsAppProvider {
         try {
           console.log(`[Mode1Provider] Initializing WPPConnect QR trigger (${baseUrl}/api/qr) Attempt ${attempt}/2`);
           const response = await axios.get(`${baseUrl}/api/qr`, {
-            params: { session: targetSession },
+            params: { session: targetSession, format: 'json' },
             responseType: 'arraybuffer',
             headers: { Accept: '*/*' },
-            timeout: 5000
+            timeout: 12000
           });
 
           const contentType = String(response.headers['content-type'] || '').toLowerCase();
@@ -82,10 +82,10 @@ export class Mode1Provider implements IWhatsAppProvider {
     const targetSession = sessionId || 'default';
     try {
       const response = await axios.get(`${baseUrl}/api/qr`, {
-        params: { session: targetSession },
+        params: { session: targetSession, format: 'json' },
         responseType: 'arraybuffer',
         headers: { Accept: '*/*' },
-        timeout: 4500
+        timeout: 12000
       });
 
       const contentType = String(response.headers['content-type'] || '').toLowerCase();

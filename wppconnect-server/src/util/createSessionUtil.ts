@@ -55,11 +55,13 @@ export default class CreateSessionUtil {
 
       this.startChatWootClient(client);
 
-      if (req.serverOptions.customUserDataDir) {
-        req.serverOptions.createOptions.puppeteerOptions = {
-          userDataDir: req.serverOptions.customUserDataDir + session,
-        };
-      }
+      const basePuppeteerOptions = req.serverOptions.createOptions?.puppeteerOptions || {};
+      const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (process.platform === 'linux' ? '/usr/bin/chromium' : undefined);
+      req.serverOptions.createOptions.puppeteerOptions = {
+        ...basePuppeteerOptions,
+        ...(req.serverOptions.customUserDataDir ? { userDataDir: req.serverOptions.customUserDataDir + session } : {}),
+        ...(basePuppeteerOptions.executablePath || execPath ? { executablePath: basePuppeteerOptions.executablePath || execPath } : {}),
+      };
 
       const wppClient = await create(
         Object.assign(
