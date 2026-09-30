@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { promises as fs } from 'fs'
+import { existsSync, promises as fs } from 'fs'
 import path from 'path'
 import P from 'pino'
 import QRCode from 'qrcode'
@@ -48,24 +48,56 @@ const createMemoryCache = (): CacheStore => {
 	}
 }
 
+interface SessionContext {
+	sessionName: string
+	sock: WASocket | null
+	qrCodeBase64: string | null
+	qrCodeText: string | null
+	status: 'disconnected' | 'connecting' | 'qr_ready' | 'connected'
+	msgRetryCounterCache: CacheStore
+	authFolder: string
+}
+
 class WAService {
-	private sock: WASocket | null = null
-	private qrCodeBase64: string | null = null
-	private qrCodeText: string | null = null
-	private status: 'disconnected' | 'connecting' | 'qr_ready' | 'connected' = 'disconnected'
-	private msgRetryCounterCache = createMemoryCache()
+	private sessions = new Map<string, SessionContext>()
 
-	public async init(): Promise<void> {
-		this.status = 'connecting'
+	private getOrCreateSession(sessionName = 'default'): SessionContext {
+		const sName = sessionName || 'default'
+		let session = this.sessions.get(sName)
+		if (!session) {
+			const authFolder = sName === 'default'
+				? getAuthFolder()
+				: path.join(getAuthFolder(), sName)
+			session = {
+				sessionName: sName,
+				sock: null,
+				qrCodeBase64: null,
+				qrCodeText: null,
+				status: 'disconnected',
+				msgRetryCounterCache: createMemoryCache(),
+				authFolder
+			}
+			this.sessions.set(sName, session)
+		}
+		return session
+	}
 
-		if (isMySQLConfigured()) {
-			logger.info('MySQL persistence detected. Checking/restoring session from database...')
-			await restoreSessionFromMySQL(getAuthFolder())
-		} else {
-			logger.info('Using Local File Auth State Storage')
+	public async init(sessionName = 'default'): Promise<void> {
+		const session = this.getOrCreateSession(sessionName)
+		if (session.status === 'connecting' || session.status === 'connected') {
+			return
 		}
 
-		const { state, saveCreds } = await useMultiFileAuthState(getAuthFolder())
+		session.status = 'connecting'
+
+		if (session.sessionName === 'default' && isMySQLConfigured()) {
+			logger.info('MySQL persistence detected. Checking/restoring session from database...')
+			await restoreSessionFromMySQL(session.authFolder)
+		} else {
+			logger.info(`Using Local File Auth State Storage for session '${session.sessionName}' (${session.authFolder})`)
+		}
+
+		const { state, saveCreds } = await useMultiFileAuthState(session.authFolder)
 
 		let version: [number, number, number] = [2, 3000, 1015901307]
 		try {
@@ -75,7 +107,7 @@ class WAService {
 			logger.warn({ err }, 'Failed to fetch latest WA version, using fallback version')
 		}
 
-		this.sock = makeWASocket({
+		session.sock = makeWASocket({
 			version,
 			logger,
 			waWebSocketUrl: process.env.SOCKET_URL ?? DEFAULT_CONNECTION_CONFIG.waWebSocketUrl,
@@ -83,70 +115,70 @@ class WAService {
 				creds: state.creds,
 				keys: makeCacheableSignalKeyStore(state.keys, logger)
 			},
-			msgRetryCounterCache: this.msgRetryCounterCache,
+			msgRetryCounterCache: session.msgRetryCounterCache,
 			generateHighQualityLinkPreview: true
 		})
 
-		this.sock.ev.process(async events => {
+		session.sock.ev.process(async events => {
 			if (events['connection.update']) {
 				const update = events['connection.update']
 				const { connection, lastDisconnect, qr } = update
 
 				if (qr) {
 					try {
-						this.qrCodeBase64 = await QRCode.toDataURL(qr)
-						this.qrCodeText = await QRCode.toString(qr, { type: 'utf8' })
-						this.status = 'qr_ready'
-						logger.info('New QR Code generated')
+						session.qrCodeBase64 = await QRCode.toDataURL(qr)
+						session.qrCodeText = await QRCode.toString(qr, { type: 'utf8' })
+						session.status = 'qr_ready'
+						logger.info(`[Session: ${session.sessionName}] New QR Code generated`)
 					} catch (err) {
-						logger.error({ err }, 'Failed to convert QR to DataURL')
+						logger.error({ err }, `[Session: ${session.sessionName}] Failed to convert QR to DataURL`)
 					}
 				}
 
 				if (connection === 'open') {
-					this.status = 'connected'
-					this.qrCodeBase64 = null
-					this.qrCodeText = null
-					const info = this.getConnectedUserInfo()
-					logger.info({ user: this.sock?.user }, 'WhatsApp Connection Opened Successfully')
+					session.status = 'connected'
+					session.qrCodeBase64 = null
+					session.qrCodeText = null
+					logger.info({ user: session.sock?.user }, `[Session: ${session.sessionName}] WhatsApp Connection Opened Successfully`)
 
-					if (isMySQLConfigured()) {
-						void syncAuthFolderToMySQL(getAuthFolder())
+					if (session.sessionName === 'default' && isMySQLConfigured()) {
+						void syncAuthFolderToMySQL(session.authFolder)
 					}
 				}
 
 				if (connection === 'close') {
-					this.status = 'disconnected'
+					session.status = 'disconnected'
 					const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
 					const shouldReconnect = statusCode !== DisconnectReason.loggedOut
 
-					logger.warn({ statusCode, shouldReconnect }, 'Connection closed')
+					logger.warn({ statusCode, shouldReconnect }, `[Session: ${session.sessionName}] Connection closed`)
 
 					if (shouldReconnect) {
-						void this.init()
+						void this.init(session.sessionName)
 					} else {
-						logger.info('Logged out. Cleaning up session auth...')
-						await this.clearAuth()
-						void this.init()
+						logger.info(`[Session: ${session.sessionName}] Logged out. Cleaning up session auth...`)
+						await this.clearAuth(session.sessionName)
+						void this.init(session.sessionName)
 					}
 				}
 			}
 
 			if (events['creds.update']) {
 				await saveCreds()
-				if (isMySQLConfigured()) {
-					void syncAuthFolderToMySQL(getAuthFolder())
+				if (session.sessionName === 'default' && isMySQLConfigured()) {
+					void syncAuthFolderToMySQL(session.authFolder)
 				}
 			}
 		})
 	}
 
-	private getConnectedUserInfo() {
-		if (this.status !== 'connected' || !this.sock?.user) {
+	private getConnectedUserInfo(sessionName = 'default') {
+		const session = this.sessions.get(sessionName)
+		if (!session || session.status !== 'connected' || !session.sock?.user) {
 			return null
 		}
 
-		const userObj = this.sock.user
+		const userObj = session.sock.user
 		const rawId = userObj.id || ''
 		const cleanNumber = userObj.phoneNumber
 			? userObj.phoneNumber.replace(/[^0-9]/g, '')
@@ -171,9 +203,45 @@ class WAService {
 		}
 	}
 
+	public async autoRestoreSessions(): Promise<void> {
+		try {
+			const baseFolder = getAuthFolder()
+			if (!existsSync(baseFolder)) return
+
+			if (existsSync(path.join(baseFolder, 'creds.json'))) {
+				logger.info('Auto-restoring default session from disk...')
+				void this.init('default')
+			}
+
+			const entries = await fs.readdir(baseFolder, { withFileTypes: true })
+			for (const entry of entries) {
+				if (entry.isDirectory()) {
+					const credsPath = path.join(baseFolder, entry.name, 'creds.json')
+					if (existsSync(credsPath)) {
+						logger.info(`Auto-restoring user session '${entry.name}' from disk...`)
+						void this.init(entry.name)
+					}
+				}
+			}
+		} catch (err) {
+			logger.warn({ err }, 'Error during autoRestoreSessions')
+		}
+	}
+
 	public getStatus(sessionName = 'default') {
-		const isConn = this.status === 'connected' && Boolean(this.sock?.user)
-		const info = this.getConnectedUserInfo()
+		const sName = sessionName || 'default'
+		const session = this.getOrCreateSession(sName)
+
+		if (session.status === 'disconnected') {
+			const credsPath = path.join(session.authFolder, 'creds.json')
+			if (existsSync(credsPath)) {
+				logger.info(`Credentials found on disk for session '${sName}', auto-initiating connection...`)
+				void this.init(sName)
+			}
+		}
+
+		const isConn = session ? (session.status === 'connected' && Boolean(session.sock?.user)) : false
+		const info = this.getConnectedUserInfo(sName)
 
 		if (isConn && info) {
 			return {
@@ -181,19 +249,21 @@ class WAService {
 				status: 'CONNECTED',
 				authenticated: true,
 				message: 'Session is already authenticated',
-				session: sessionName,
+				session: sName,
 				name: info.name,
 				number: info.number,
 				user: info.user
 			}
 		}
 
+		const currentStatus = session ? session.status : 'disconnected'
+
 		return {
 			connected: false,
-			status: this.status === 'qr_ready' ? 'QR_READY' : this.status === 'connecting' ? 'CONNECTING' : 'DISCONNECTED',
+			status: currentStatus === 'qr_ready' ? 'QR_READY' : currentStatus === 'connecting' ? 'CONNECTING' : 'DISCONNECTED',
 			authenticated: false,
-			message: this.status === 'qr_ready' ? 'Scan QR code with WhatsApp' : 'Session is not connected',
-			session: sessionName,
+			message: currentStatus === 'qr_ready' ? 'Scan QR code with WhatsApp' : 'Session is not connected',
+			session: sName,
 			name: null,
 			number: null,
 			user: null
@@ -201,7 +271,14 @@ class WAService {
 	}
 
 	public getQrStatus(sessionName = 'default') {
-		const statusObj = this.getStatus(sessionName)
+		const sName = sessionName || 'default'
+		const session = this.getOrCreateSession(sName)
+
+		if (session.status === 'disconnected') {
+			void this.init(sName)
+		}
+
+		const statusObj = this.getStatus(sName)
 		if (statusObj.connected) {
 			return {
 				...statusObj,
@@ -212,14 +289,16 @@ class WAService {
 
 		return {
 			...statusObj,
-			qr: this.qrCodeBase64,
-			qrText: this.qrCodeText
+			qr: session.qrCodeBase64,
+			qrText: session.qrCodeText
 		}
 	}
 
-	public async validateAndGetJid(number: string): Promise<{ jid: string; cleanNumber: string }> {
-		if (!this.sock || this.status !== 'connected') {
-			throw new Boom('WhatsApp client is not connected', { statusCode: 400 })
+	public async validateAndGetJid(number: string, sessionName = 'default'): Promise<{ jid: string; cleanNumber: string }> {
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (!session || !session.sock || session.status !== 'connected') {
+			throw new Boom(`WhatsApp client is not connected for session '${sName}'`, { statusCode: 400 })
 		}
 
 		let cleanNumber = number.trim()
@@ -236,7 +315,7 @@ class WAService {
 		}
 
 		try {
-			const onWaList = await this.sock.onWhatsApp(cleanNumber)
+			const onWaList = await session.sock.onWhatsApp(cleanNumber)
 			const onWa = onWaList?.[0]
 			if (!onWa?.exists || !onWa?.jid) {
 				throw new Boom(`Phone number '${cleanNumber}' is not registered on WhatsApp`, { statusCode: 400 })
@@ -254,13 +333,19 @@ class WAService {
 		}
 	}
 
-	public async sendMessage(number: string, message: string) {
+	public async sendMessage(number: string, message: string, sessionName = 'default') {
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (!session || !session.sock || session.status !== 'connected') {
+			throw new Boom(`WhatsApp client is not connected for session '${sName}'`, { statusCode: 400 })
+		}
+
 		let cleanNum = number
 		try {
-			const { jid, cleanNumber } = await this.validateAndGetJid(number)
+			const { jid, cleanNumber } = await this.validateAndGetJid(number, sName)
 			cleanNum = cleanNumber
 
-			const result = await this.sock!.sendMessage(jid, { text: message })
+			const result = await session.sock.sendMessage(jid, { text: message })
 			if (!result?.key?.id) {
 				throw new Boom('Failed to send message: WhatsApp server did not accept message', { statusCode: 500 })
 			}
@@ -269,16 +354,19 @@ class WAService {
 				success: true,
 				messageId: result.key.id,
 				status: 'sent',
-				to: cleanNum
+				to: cleanNum,
+				session: sName
 			}
 		} catch (err: unknown) {
 			throw err
 		}
 	}
 
-	public async sendBulkMessage(numbers: string[], message: string, delayMs = 2000) {
-		if (!this.sock || this.status !== 'connected') {
-			throw new Boom('WhatsApp client is not connected', { statusCode: 400 })
+	public async sendBulkMessage(numbers: string[], message: string, delayMs = 2000, sessionName = 'default') {
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (!session || !session.sock || session.status !== 'connected') {
+			throw new Boom(`WhatsApp client is not connected for session '${sName}'`, { statusCode: 400 })
 		}
 
 		const results: Array<{ number: string; status: 'sent' | 'failed'; messageId?: string; error?: string }> = []
@@ -288,7 +376,7 @@ class WAService {
 			if (!num) continue
 
 			try {
-				const res = await this.sendMessage(num, message)
+				const res = await this.sendMessage(num, message, sName)
 				results.push({
 					number: num,
 					status: 'sent',
@@ -316,11 +404,18 @@ class WAService {
 			total: numbers.length,
 			sentCount,
 			failedCount,
-			results
+			results,
+			session: sName
 		}
 	}
 
-	private async sendSingleMediaItem(jid: string, type: 'image' | 'video' | 'document', media: MediaItem) {
+	private async sendSingleMediaItem(jid: string, type: 'image' | 'video' | 'document', media: MediaItem, sessionName = 'default') {
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (!session || !session.sock) {
+			throw new Boom(`WhatsApp client is not connected for session '${sName}'`, { statusCode: 400 })
+		}
+
 		const mediaContent: Record<string, unknown> = {
 			caption: media.caption
 		}
@@ -343,7 +438,7 @@ class WAService {
 			}
 		}
 
-		const result = await this.sock!.sendMessage(jid, mediaContent as Parameters<WASocket['sendMessage']>[1])
+		const result = await session.sock.sendMessage(jid, mediaContent as Parameters<WASocket['sendMessage']>[1])
 		if (!result?.key?.id) {
 			throw new Boom('Failed to send media: WhatsApp server did not accept media message', { statusCode: 500 })
 		}
@@ -358,8 +453,10 @@ class WAService {
 		delayMs = 1000,
 		sessionName = 'default'
 	) {
-		if (!this.sock || this.status !== 'connected') {
-			throw new Boom('WhatsApp client is not connected', { statusCode: 400 })
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (!session || !session.sock || session.status !== 'connected') {
+			throw new Boom(`WhatsApp client is not connected for session '${sName}'`, { statusCode: 400 })
 		}
 
 		const results: Array<{
@@ -378,7 +475,7 @@ class WAService {
 			let cleanNumber: string
 
 			try {
-				const validated = await this.validateAndGetJid(num)
+				const validated = await this.validateAndGetJid(num, sName)
 				jid = validated.jid
 				cleanNumber = validated.cleanNumber
 			} catch (err: unknown) {
@@ -400,7 +497,7 @@ class WAService {
 				if (!media) continue
 
 				try {
-					const result = await this.sendSingleMediaItem(jid, type, media)
+					const result = await this.sendSingleMediaItem(jid, type, media, sName)
 					results.push({
 						number: cleanNumber,
 						status: 'sent',
@@ -439,7 +536,7 @@ class WAService {
 				status: 'sent',
 				messageId: results[0].messageId ?? undefined,
 				to: results[0].number,
-				session: sessionName
+				session: sName
 			}
 		}
 
@@ -450,32 +547,43 @@ class WAService {
 			sentCount,
 			failedCount,
 			results,
-			session: sessionName
+			session: sName
 		}
 	}
 
-	public async logout() {
-		if (this.sock) {
+	public async logout(sessionName = 'default') {
+		const sName = sessionName || 'default'
+		const session = this.sessions.get(sName)
+		if (session?.sock) {
 			try {
-				await this.sock.logout()
+				await session.sock.logout()
 			} catch (err) {
-				logger.warn({ err }, 'Error during logout')
+				logger.warn({ err }, `[Session: ${sName}] Error during logout`)
 			}
 		}
 
-		await this.clearAuth()
-		void this.init()
+		await this.clearAuth(sName)
+		if (session) {
+			session.status = 'disconnected'
+			session.sock = null
+			session.qrCodeBase64 = null
+			session.qrCodeText = null
+		}
 	}
 
-	private async clearAuth() {
+	private async clearAuth(sessionName = 'default') {
+		const sName = sessionName || 'default'
+		const targetFolder = sName === 'default'
+			? path.resolve(getAuthFolder())
+			: path.resolve(path.join(getAuthFolder(), sName))
 		try {
-			await fs.rm(path.resolve(getAuthFolder()), { recursive: true, force: true })
-			logger.info('Auth state directory cleared')
+			await fs.rm(targetFolder, { recursive: true, force: true })
+			logger.info(`[Session: ${sName}] Auth state directory cleared (${targetFolder})`)
 		} catch (err) {
-			logger.error({ err }, 'Failed to clear auth directory')
+			logger.error({ err }, `[Session: ${sName}] Failed to clear auth directory`)
 		}
 
-		if (isMySQLConfigured()) {
+		if (sName === 'default' && isMySQLConfigured()) {
 			await clearMySQLAuth()
 		}
 	}

@@ -16,7 +16,7 @@ class Mode1Provider {
      */
     async startSession(sessionId) {
         const baseUrl = getWppConnectUrl();
-        const targetSession = 'default';
+        const targetSession = sessionId || 'default';
         try {
             // 1. Quick check if already connected
             try {
@@ -78,7 +78,7 @@ class Mode1Provider {
      */
     async fetchQr(sessionId) {
         const baseUrl = getWppConnectUrl();
-        const targetSession = 'default';
+        const targetSession = sessionId || 'default';
         try {
             const response = await axios_1.default.get(`${baseUrl}/api/qr`, {
                 params: { session: targetSession },
@@ -118,7 +118,7 @@ class Mode1Provider {
     }
     async getStatus(sessionId) {
         const baseUrl = getWppConnectUrl();
-        const targetSession = 'default';
+        const targetSession = sessionId || 'default';
         try {
             const response = await axios_1.default.get(`${baseUrl}/api/status`, {
                 params: { session: targetSession },
@@ -151,7 +151,7 @@ class Mode1Provider {
         const baseUrl = getWppConnectUrl();
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-message`, {
-                session: 'default',
+                session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 message
             }, { timeout: 25000 });
@@ -169,7 +169,7 @@ class Mode1Provider {
         const baseUrl = getWppConnectUrl();
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-bulk`, {
-                session: 'default',
+                session: sessionId || 'default',
                 messages: list.map(item => ({ phone: this.formatPhoneNumber(item.to), message: item.message })),
                 delayMs: 2000
             }, { timeout: 60000 });
@@ -192,7 +192,7 @@ class Mode1Provider {
         const baseUrl = getWppConnectUrl();
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-photo`, {
-                session: 'default',
+                session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
                 caption
@@ -211,7 +211,7 @@ class Mode1Provider {
         const baseUrl = getWppConnectUrl();
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-video`, {
-                session: 'default',
+                session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
                 caption
@@ -230,7 +230,7 @@ class Mode1Provider {
         const baseUrl = getWppConnectUrl();
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-document`, {
-                session: 'default',
+                session: sessionId || 'default',
                 number: this.formatPhoneNumber(to),
                 path: base64OrUrl,
                 filename: filename || 'document.pdf',
@@ -249,7 +249,7 @@ class Mode1Provider {
     async logoutSession(sessionId) {
         const baseUrl = getWppConnectUrl();
         try {
-            await axios_1.default.post(`${baseUrl}/api/logout`, { session: 'default' }, { timeout: 8000 });
+            await axios_1.default.post(`${baseUrl}/api/logout`, { session: sessionId || 'default' }, { timeout: 8000 });
         }
         catch (error) {
             console.error(`[Mode1Provider] Logout failed on ${baseUrl}:`, error.message);

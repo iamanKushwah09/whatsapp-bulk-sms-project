@@ -146,7 +146,8 @@ const handleSendMessage = async (req: Request, res: Response) => {
 			})
 		}
 
-		const result = await waService.sendMessage(String(targetNumber), String(msgText))
+		const session = getSessionName(req)
+		const result = await waService.sendMessage(String(targetNumber), String(msgText), session)
 		return res.json(result)
 	} catch (err: unknown) {
 		const boomErr = err as Boom & { message?: string }
@@ -197,7 +198,8 @@ const handleSendBulk = async (req: Request, res: Response) => {
 			)
 		}
 
-		const result = await waService.sendBulkMessage(targetNumbers, String(msgText), delayMs)
+		const session = getSessionName(req)
+		const result = await waService.sendBulkMessage(targetNumbers, String(msgText), delayMs, session)
 		return res.json(result)
 	} catch (err: unknown) {
 		const boomErr = err as Boom & { message?: string }
@@ -222,12 +224,13 @@ apiRouter.get('/send-bulk', (_req: Request, res: Response) => {
 })
 
 // POST /api/logout -> Logout & reset auth state
-apiRouter.post('/logout', async (_req: Request, res: Response) => {
+const handleLogout = async (req: Request, res: Response) => {
 	try {
-		await waService.logout()
+		const session = getSessionName(req)
+		await waService.logout(session)
 		return res.json({
 			success: true,
-			message: 'Logged out successfully. Auth state cleared.'
+			message: `Session '${session}' logged out successfully. Auth state cleared.`
 		})
 	} catch (err: unknown) {
 		const boomErr = err as Boom & { message?: string }
@@ -237,4 +240,8 @@ apiRouter.post('/logout', async (_req: Request, res: Response) => {
 			error: boomErr?.message || 'Internal server error'
 		})
 	}
-})
+}
+
+apiRouter.post('/logout', handleLogout)
+apiRouter.post('/frontend/logout', handleLogout)
+apiRouter.post('/:session/logout', handleLogout)

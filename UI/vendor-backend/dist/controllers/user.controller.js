@@ -92,11 +92,12 @@ async function resetUserPassword(req, res) {
         const user = req.user;
         if (!user)
             return res.status(401).json({ error: 'Unauthorized' });
-        const { new_password } = req.body;
-        if (!new_password || new_password.length < 6) {
+        const { new_password, password } = req.body;
+        const targetPassword = new_password || password;
+        if (!targetPassword || targetPassword.length < 6) {
             return res.status(400).json({ error: 'New password must be at least 6 characters' });
         }
-        const newHash = await bcryptjs_1.default.hash(new_password, 10);
+        const newHash = await bcryptjs_1.default.hash(targetPassword, 10);
         if ((0, connection_1.isFallback)()) {
             const u = connection_1.fallbackDb.users.find(usr => usr.id === user.id);
             if (u) {
@@ -131,7 +132,7 @@ async function startSession(req, res) {
             });
         }
         const provider = ModeRegistry_1.ModeRegistry.get(selectedMode);
-        const targetSessionId = (selectedMode === 'mode1' || selectedMode === 'mode2') ? 'default' : `usr_${user.id}_${selectedMode}`;
+        const targetSessionId = `usr_${user.id}_${selectedMode}`;
         let liveStatus = 'disconnected';
         try {
             liveStatus = await provider.getStatus(targetSessionId);
@@ -245,7 +246,7 @@ async function getSessionQr(req, res) {
             }
         }
         const sessionMode = requestedMode || (targetSession ? targetSession.mode : 'mode1');
-        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
+        const targetSessionId = targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`;
         let liveStatus = targetSession?.status || 'disconnected';
         let currentQr = targetSession?.qr_code || null;
         try {
@@ -323,7 +324,7 @@ async function switchMode(req, res) {
                 error: `Mode '${targetMode}' is either disabled globally or not permitted on your reseller's license`
             });
         }
-        const targetSessionId = (targetMode === 'mode1' || targetMode === 'mode2') ? 'default' : `usr_${user.id}_${targetMode}`;
+        const targetSessionId = `usr_${user.id}_${targetMode}`;
         // Look up existing session record for this user and mode
         let sessionRecord = null;
         if ((0, connection_1.isFallback)()) {
@@ -476,7 +477,12 @@ async function sendMessage(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : (modeToUse === 'mode2' ? 'default' : `usr_${user.id}_${modeToUse}`);
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         const result = await (0, bulkQueue_1.processBulkSendJob)({
             userId: user.id,
             sessionId: sessionIdToUse,
@@ -507,7 +513,12 @@ async function sendBulkMessages(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : (modeToUse === 'mode2' ? 'default' : `usr_${user.id}_${modeToUse}`);
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         const summary = await (0, bulkQueue_1.processBulkSendJob)({
             userId: user.id,
             sessionId: sessionIdToUse,
@@ -609,7 +620,12 @@ async function dispatchCampaign(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : (modeToUse === 'mode2' ? 'default' : `usr_${user.id}_${modeToUse}`);
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         // 3. Launch Bulk Campaign Job
         const validatedDelay = Number(delay_ms) >= 1000 ? Number(delay_ms) : 5000;
         const summary = await (0, bulkQueue_1.processBulkSendJob)({
@@ -693,7 +709,7 @@ async function getUserUsage(req, res) {
             session = allUserSessions.find(s => s.status === 'connected') || allUserSessions[allUserSessions.length - 1] || null;
         }
         const sessionMode = requestedMode || (session ? session.mode : 'mode1');
-        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (session ? session.provider_session_id : `usr_${user.id}_${sessionMode}`);
+        const targetSessionId = session ? session.provider_session_id : `usr_${user.id}_${sessionMode}`;
         let liveStatus = session?.status || 'disconnected';
         try {
             const provider = ModeRegistry_1.ModeRegistry.get(sessionMode);
@@ -949,7 +965,7 @@ async function logoutSession(req, res) {
             }
         }
         const sessionMode = targetSession ? targetSession.mode : (requestedMode || 'mode1');
-        const targetSessionId = (sessionMode === 'mode1' || sessionMode === 'mode2') ? 'default' : (targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`);
+        const targetSessionId = targetSession ? targetSession.provider_session_id : `usr_${user.id}_${sessionMode}`;
         try {
             const provider = ModeRegistry_1.ModeRegistry.get(sessionMode);
             await provider.logoutSession(targetSessionId);
@@ -1045,7 +1061,12 @@ async function sendPhoto(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : 'default';
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         await checkQuotaAndLogMedia(user.id, sessionIdToUse, to, modeToUse, 'image', caption, undefined, media);
         const provider = ModeRegistry_1.ModeRegistry.get(modeToUse);
         const result = await provider.sendPhoto(providerSessionId, to, media, caption);
@@ -1077,7 +1098,12 @@ async function sendVideo(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : 'default';
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         await checkQuotaAndLogMedia(user.id, sessionIdToUse, to, modeToUse, 'video', caption, undefined, media);
         const provider = ModeRegistry_1.ModeRegistry.get(modeToUse);
         const result = await provider.sendVideo(providerSessionId, to, media, caption);
@@ -1109,7 +1135,12 @@ async function sendDocument(req, res) {
         const session = await resolveUserSession(user.id, mode);
         const modeToUse = session ? session.mode : (mode || 'mode1');
         const sessionIdToUse = session ? session.id : 1;
-        const providerSessionId = session ? session.provider_session_id : 'default';
+        const providerSessionId = session ? session.provider_session_id : `usr_${user.id}_${modeToUse}`;
+        if (modeToUse !== 'mode3' && (!session || session.status !== 'connected')) {
+            return res.status(400).json({
+                error: `WhatsApp is not connected for ${modeToUse.toUpperCase()}. Please scan the QR code in your dashboard first.`
+            });
+        }
         await checkQuotaAndLogMedia(user.id, sessionIdToUse, to, modeToUse, 'document', caption, filename, media);
         const provider = ModeRegistry_1.ModeRegistry.get(modeToUse);
         const result = await provider.sendDocument(providerSessionId, to, media, filename, caption);

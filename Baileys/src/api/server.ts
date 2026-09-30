@@ -100,6 +100,8 @@ async function startServer() {
 
 		console.log('Initializing WhatsApp Service...')
 		await waService.init()
+		console.log('Auto-restoring all active user sessions from disk...')
+		await waService.autoRestoreSessions()
 	} catch (err) {
 		console.error('Failed to start WhatsApp API Server:', err)
 		process.exit(1)

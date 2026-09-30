@@ -20,6 +20,7 @@ type AudienceType = 'single' | 'group' | 'csv' | 'paste';
 export const UserDashboard: React.FC = () => {
   // Authentication states
   const [token, setToken] = useState<string>(localStorage.getItem('vendor_user_token') || '');
+  const [userId] = useState<string>(localStorage.getItem('vendor_user_id') || '');
   const [mustReset, setMustReset] = useState(false);
   const [newPassword, setNewPassword] = useState('');
 
@@ -147,7 +148,8 @@ export const UserDashboard: React.FC = () => {
       const incoming: UserSession | null = qrRes?.session || data.current_session || null;
       if (incoming) {
         setSession(prev => {
-          if (isStartingSession && incoming.status === 'disconnected') {
+          // If starting session or recently pending, don't revert to disconnected without giving the engine time to respond
+          if ((isStartingSession || (prev?.status === 'qr_pending' && !prev?.qr_code)) && incoming.status === 'disconnected') {
             return prev;
           }
           if (incoming.status === 'qr_pending' && !incoming.qr_code && prev?.qr_code && prev?.mode === currentActiveMode) {
@@ -749,7 +751,14 @@ export const UserDashboard: React.FC = () => {
           <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <QrCode style={{ color: 'var(--accent-green)' }} size={20} />
-              <span>WhatsApp Connection</span>
+              <div>
+                <span style={{ display: 'block', lineHeight: 1.2 }}>WhatsApp Connection</span>
+                {userId && (
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    User #{userId} &bull; Session: <code style={{ fontSize: '0.66rem' }}>usr_{userId}_{selectedMode}</code>
+                  </span>
+                )}
+              </div>
             </div>
             <span style={{
               fontSize: '0.72rem',

@@ -15,7 +15,7 @@ export class Mode1Provider implements IWhatsAppProvider {
    */
   async startSession(sessionId: string): Promise<{ qrCode: string }> {
     const baseUrl = getWppConnectUrl();
-    const targetSession = 'default';
+    const targetSession = sessionId || 'default';
     try {
       // 1. Quick check if already connected
       try {
@@ -79,7 +79,7 @@ export class Mode1Provider implements IWhatsAppProvider {
    */
   async fetchQr(sessionId: string): Promise<{ qrCode: string; status: 'qr_pending' | 'connected' | 'disconnected' }> {
     const baseUrl = getWppConnectUrl();
-    const targetSession = 'default';
+    const targetSession = sessionId || 'default';
     try {
       const response = await axios.get(`${baseUrl}/api/qr`, {
         params: { session: targetSession },
@@ -123,7 +123,7 @@ export class Mode1Provider implements IWhatsAppProvider {
 
   async getStatus(sessionId: string): Promise<'qr_pending' | 'connected' | 'disconnected' | 'failed'> {
     const baseUrl = getWppConnectUrl();
-    const targetSession = 'default';
+    const targetSession = sessionId || 'default';
     try {
       const response = await axios.get(`${baseUrl}/api/status`, {
         params: { session: targetSession },
@@ -157,7 +157,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-message`, {
-        session: 'default',
+        session: sessionId || 'default',
         number: this.formatPhoneNumber(to),
         message
       }, { timeout: 25000 });
@@ -175,7 +175,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-bulk`, {
-        session: 'default',
+        session: sessionId || 'default',
         messages: list.map(item => ({ phone: this.formatPhoneNumber(item.to), message: item.message })),
         delayMs: 2000
       }, { timeout: 60000 });
@@ -199,7 +199,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-photo`, {
-        session: 'default',
+        session: sessionId || 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         caption
@@ -218,7 +218,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-video`, {
-        session: 'default',
+        session: sessionId || 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         caption
@@ -237,7 +237,7 @@ export class Mode1Provider implements IWhatsAppProvider {
     const baseUrl = getWppConnectUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-document`, {
-        session: 'default',
+        session: sessionId || 'default',
         number: this.formatPhoneNumber(to),
         path: base64OrUrl,
         filename: filename || 'document.pdf',
@@ -256,7 +256,7 @@ export class Mode1Provider implements IWhatsAppProvider {
   async logoutSession(sessionId: string): Promise<void> {
     const baseUrl = getWppConnectUrl();
     try {
-      await axios.post(`${baseUrl}/api/logout`, { session: 'default' }, { timeout: 8000 });
+      await axios.post(`${baseUrl}/api/logout`, { session: sessionId || 'default' }, { timeout: 8000 });
     } catch (error: any) {
       console.error(`[Mode1Provider] Logout failed on ${baseUrl}:`, error.message);
     }

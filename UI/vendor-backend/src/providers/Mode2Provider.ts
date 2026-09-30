@@ -15,9 +15,9 @@ export class Mode2Provider implements IWhatsAppProvider {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        console.log(`[Mode2Provider] Fetching Baileys QR from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
+        console.log(`[Mode2Provider] Fetching Baileys QR for session '${sessionId}' from: ${baseUrl}/api/qr (Attempt ${attempt}/${maxAttempts})`);
         const response = await axios.get(`${baseUrl}/api/qr`, {
-          params: { format: 'json', session: 'default' },
+          params: { format: 'json', session: sessionId || 'default' },
           timeout: 10000,
           headers: { Accept: 'application/json' }
         });
@@ -47,7 +47,7 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       const response = await axios.get(`${baseUrl}/api/qr`, {
-        params: { format: 'json', session: 'default' },
+        params: { format: 'json', session: sessionId || 'default' },
         timeout: 4500,
         headers: { Accept: 'application/json' }
       });
@@ -68,7 +68,7 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       const response = await axios.get(`${baseUrl}/api/status`, {
-        params: { session: 'default' },
+        params: { session: sessionId || 'default' },
         timeout: 5000,
         headers: { Accept: 'application/json' }
       });
@@ -90,7 +90,7 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-message`, {
-        session: 'default',
+        session: sessionId || 'default',
         number: to,
         message
       }, { timeout: 25000 });
@@ -105,7 +105,7 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       const response = await axios.post(`${baseUrl}/api/send-bulk`, {
-        session: 'default',
+        session: sessionId || 'default',
         numbers: list.map(item => item.to),
         message: list[0]?.message || '',
         delayMs: 2000
@@ -125,10 +125,10 @@ export class Mode2Provider implements IWhatsAppProvider {
     }
   }
 
-  private getMediaPayload(to: string, base64OrUrl: string, caption?: string) {
+  private getMediaPayload(sessionId: string, to: string, base64OrUrl: string, caption?: string) {
     const isBase64 = base64OrUrl.startsWith('data:') || (!base64OrUrl.startsWith('http') && base64OrUrl.length > 200);
     return {
-      session: 'default',
+      session: sessionId || 'default',
       number: to,
       caption,
       ...(isBase64 ? { base64: base64OrUrl } : { path: base64OrUrl })
@@ -138,7 +138,7 @@ export class Mode2Provider implements IWhatsAppProvider {
   async sendPhoto(sessionId: string, to: string, base64OrUrl: string, caption?: string): Promise<{ success: boolean; error?: string }> {
     const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 35000 });
+      const response = await axios.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(sessionId, to, base64OrUrl, caption), { timeout: 35000 });
       return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorObj = error.response?.data?.error;
@@ -152,7 +152,7 @@ export class Mode2Provider implements IWhatsAppProvider {
   async sendVideo(sessionId: string, to: string, base64OrUrl: string, caption?: string): Promise<{ success: boolean; error?: string }> {
     const baseUrl = getBaileysUrl();
     try {
-      const response = await axios.post(`${baseUrl}/api/send-video`, this.getMediaPayload(to, base64OrUrl, caption), { timeout: 45000 });
+      const response = await axios.post(`${baseUrl}/api/send-video`, this.getMediaPayload(sessionId, to, base64OrUrl, caption), { timeout: 45000 });
       return { success: Boolean(response.data.success) };
     } catch (error: any) {
       const errorObj = error.response?.data?.error;
@@ -167,7 +167,7 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       const payload = {
-        ...this.getMediaPayload(to, base64OrUrl, caption),
+        ...this.getMediaPayload(sessionId, to, base64OrUrl, caption),
         filename: filename || 'document.pdf'
       };
       const response = await axios.post(`${baseUrl}/api/send-document`, payload, { timeout: 45000 });
@@ -185,11 +185,11 @@ export class Mode2Provider implements IWhatsAppProvider {
     const baseUrl = getBaileysUrl();
     try {
       await axios.post(`${baseUrl}/api/logout`, {
-        session: 'default'
+        session: sessionId || 'default'
       }, { timeout: 15000 });
-      console.log(`[Mode2Provider] Baileys session logged out.`);
+      console.log(`[Mode2Provider] Baileys session '${sessionId}' logged out.`);
     } catch (error: any) {
-      console.error(`[Mode2Provider] Failed to logout Baileys session:`, error.message);
+      console.error(`[Mode2Provider] Failed to logout Baileys session '${sessionId}':`, error.message);
     }
   }
 }

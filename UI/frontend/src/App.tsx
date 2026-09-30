@@ -155,6 +155,9 @@ export const App: React.FC = () => {
       localStorage.setItem('vendor_user_token', token);
       localStorage.setItem('vendor_user_email', userEmail);
       localStorage.setItem('vendor_user_name', userName);
+      if (res.data.user?.id) {
+        localStorage.setItem('vendor_user_id', String(res.data.user.id));
+      }
 
       setAuthState({ token, role: 'user', userEmail, userName });
       setIsLoading(false);
@@ -169,6 +172,7 @@ export const App: React.FC = () => {
     localStorage.removeItem('vendor_user_token');
     localStorage.removeItem('vendor_user_email');
     localStorage.removeItem('vendor_user_name');
+    localStorage.removeItem('vendor_user_id');
     setAuthState({ token: null, role: null });
     setEmail('');
     setPassword('');
