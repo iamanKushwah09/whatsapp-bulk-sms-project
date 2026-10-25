@@ -8,5 +8,19 @@ export interface IWhatsAppProvider {
   sendDocument(sessionId: string, to: string, base64OrUrl: string, filename?: string, caption?: string): Promise<{ success: boolean; error?: string }>;
   logoutSession(sessionId: string): Promise<void>;
   fetchQr?(sessionId: string): Promise<{ qrCode: string; status?: 'qr_pending' | 'connected' | 'disconnected' }>;
+  sendTemplate?(
+    sessionId: string,
+    to: string,
+    templateName: string,
+    languageCode: string,
+    components?: any[],
+    options?: { isMarketingMessagesApi?: boolean; messageActivitySharing?: boolean }
+  ): Promise<{ success: boolean; error?: string }>;
+  uploadMedia?(
+    sessionId: string,
+    base64Data: string,
+    filename?: string,
+    mimeType?: string
+  ): Promise<{ id?: string; error?: string }>;
 }
 

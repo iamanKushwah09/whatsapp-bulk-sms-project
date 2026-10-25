@@ -129,21 +129,37 @@ async function performPhoneHomeCheck(licenseId, licenseKey) {
             return null;
         }
     }
-    // Count local active users and used SMS
+    // Count local active users and used SMS for this reseller/admin
     let activeUserCount = 0;
     let smsUsedCount = 0;
     try {
         if ((0, connection_1.isFallback)()) {
-            activeUserCount = connection_1.fallbackDb.users.filter(u => u.status === 'active').length;
-            smsUsedCount = connection_1.fallbackDb.users.reduce((acc, u) => acc + (u.sms_quota_used || 0), 0);
+            const targetAdmin = connection_1.fallbackDb.admins.find(a => (targetLicenseId && a.license_id_ref === targetLicenseId) ||
+                (cachedLicense?.admin_email && a.email?.toLowerCase() === cachedLicense.admin_email.toLowerCase()));
+            const relevantUsers = targetAdmin ? connection_1.fallbackDb.users.filter(u => u.admin_id === targetAdmin.id) : connection_1.fallbackDb.users;
+            activeUserCount = relevantUsers.filter(u => u.status === 'active').length;
+            smsUsedCount = relevantUsers.reduce((acc, u) => acc + (u.sms_quota_used || 0), 0);
         }
         else {
             const pool = await (0, connection_1.getDbPool)();
             if (pool) {
-                const [uRows] = await pool.query("SELECT COUNT(*) as count FROM users WHERE status = 'active'");
-                activeUserCount = uRows[0]?.count || 0;
-                const [sRows] = await pool.query('SELECT SUM(sms_quota_used) as total FROM users');
-                smsUsedCount = sRows[0]?.total || 0;
+                let adminId = null;
+                const [adminRows] = await pool.query('SELECT id FROM admins WHERE license_id_ref = ? OR email = ? LIMIT 1', [targetLicenseId || '', cachedLicense?.admin_email || '']);
+                if (adminRows && adminRows.length > 0) {
+                    adminId = adminRows[0].id;
+                }
+                if (adminId !== null) {
+                    const [uRows] = await pool.query("SELECT COUNT(*) as count FROM users WHERE status = 'active' AND admin_id = ?", [adminId]);
+                    activeUserCount = Number(uRows[0]?.count) || 0;
+                    const [sRows] = await pool.query('SELECT SUM(sms_quota_used) as total FROM users WHERE admin_id = ?', [adminId]);
+                    smsUsedCount = Number(sRows[0]?.total) || 0;
+                }
+                else {
+                    const [uRows] = await pool.query("SELECT COUNT(*) as count FROM users WHERE status = 'active'");
+                    activeUserCount = Number(uRows[0]?.count) || 0;
+                    const [sRows] = await pool.query('SELECT SUM(sms_quota_used) as total FROM users');
+                    smsUsedCount = Number(sRows[0]?.total) || 0;
+                }
             }
         }
     }

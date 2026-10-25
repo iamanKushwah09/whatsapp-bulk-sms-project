@@ -265,30 +265,32 @@ export async function getSessionQr(req: VendorAuthenticatedRequest, res: Respons
       if (providerStatus === 'connected') {
         liveStatus = 'connected';
         currentQr = null;
-      } else if (providerStatus === 'qr_pending' || !currentQr || targetSession?.status === 'qr_pending') {
+      } else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
         if (typeof (provider as any).fetchQr === 'function') {
           const qrRes = await (provider as any).fetchQr(targetSessionId);
-          if (qrRes.qrCode) {
+          if (qrRes.status === 'connected') {
+            liveStatus = 'connected';
+            currentQr = null;
+          } else if (qrRes.qrCode) {
             currentQr = qrRes.qrCode;
             liveStatus = 'qr_pending';
-          } else if (targetSession?.status === 'qr_pending') {
-            liveStatus = 'qr_pending';
           } else {
-            liveStatus = providerStatus;
+            liveStatus = 'qr_pending';
+            currentQr = null;
           }
         } else {
           const qrRes = await provider.startSession(targetSessionId);
           if (qrRes && qrRes.qrCode) {
             currentQr = qrRes.qrCode;
             liveStatus = 'qr_pending';
-          } else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
-            liveStatus = 'qr_pending';
           } else {
-            liveStatus = providerStatus;
+            liveStatus = 'qr_pending';
+            currentQr = null;
           }
         }
       } else {
-        liveStatus = providerStatus;
+        liveStatus = 'disconnected';
+        currentQr = null;
       }
 
       if (targetSession && !isFallback()) {
@@ -672,7 +674,7 @@ export async function dispatchCampaign(req: VendorAuthenticatedRequest, res: Res
     }
 
     // 3. Launch Bulk Campaign Job
-    const validatedDelay = Number(delay_ms) >= 1000 ? Number(delay_ms) : 5000;
+    const validatedDelay = Number(delay_ms) >= 0 ? Number(delay_ms) : (modeToUse === 'mode3' ? 200 : 5000);
     const summary = await processBulkSendJob({
       campaignName: campaign_name || `Campaign-${new Date().toISOString().slice(0, 16)}`,
       userId: user.id,
@@ -684,6 +686,12 @@ export async function dispatchCampaign(req: VendorAuthenticatedRequest, res: Res
       mediaFilename: media_filename,
       defaultCaption: default_caption,
       delayMs: validatedDelay,
+      templateName: req.body.template_name,
+      templateLanguage: req.body.template_language || 'en',
+      templateComponents: req.body.template_components,
+      templateVariableMapping: req.body.template_variable_mapping,
+      isMarketingMessagesApi: Boolean(req.body.is_marketing_messages_api),
+      messageActivitySharing: req.body.message_activity_sharing !== undefined ? Boolean(req.body.message_activity_sharing) : true,
       items: targetItems
     });
 
@@ -972,6 +980,40 @@ export async function disconnectMetaBusinessConfig(req: VendorAuthenticatedReque
   }
 }
 
+export async function getMode3Templates(req: VendorAuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const mode3Provider = ModeRegistry.get('mode3') as any;
+    if (!mode3Provider || !mode3Provider.getTemplates) {
+      return res.status(400).json({ error: 'Mode 3 provider not available' });
+    }
+
+    const templates = await mode3Provider.getTemplates(user.id);
+    return res.json({ templates });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to fetch Meta templates' });
+  }
+}
+
+export async function getMode3Eligibility(req: VendorAuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const mode3Provider = ModeRegistry.get('mode3') as any;
+    if (!mode3Provider || !mode3Provider.getOnboardingStatus) {
+      return res.status(400).json({ error: 'Mode 3 provider not available' });
+    }
+
+    const eligibility = await mode3Provider.getOnboardingStatus(user.id);
+    return res.json(eligibility);
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to fetch onboarding status' });
+  }
+}
+
 export async function getUserQuotaHistory(req: VendorAuthenticatedRequest, res: Response) {
   try {
     const user = req.user;
@@ -1161,6 +1203,7 @@ export async function sendPhoto(req: VendorAuthenticatedRequest, res: Response) 
     if (result.success) {
       await incrementUserQuotaInternal(user.id);
       await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'image', null);
+      performPhoneHomeCheck().catch(() => {});
       return res.json({ success: true, message: 'Photo sent successfully', to });
     } else {
       const errorMsg = result.error || 'Failed sending photo via provider';
@@ -1202,6 +1245,7 @@ export async function sendVideo(req: VendorAuthenticatedRequest, res: Response) 
     if (result.success) {
       await incrementUserQuotaInternal(user.id);
       await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'video', null);
+      performPhoneHomeCheck().catch(() => {});
       return res.json({ success: true, message: 'Video sent successfully', to });
     } else {
       const errorMsg = result.error || 'Failed sending video via provider';
@@ -1243,6 +1287,7 @@ export async function sendDocument(req: VendorAuthenticatedRequest, res: Respons
     if (result.success) {
       await incrementUserQuotaInternal(user.id);
       await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'document', null);
+      performPhoneHomeCheck().catch(() => {});
       return res.json({ success: true, message: 'Document sent successfully', to });
     } else {
       const errorMsg = result.error || 'Failed sending document via provider';

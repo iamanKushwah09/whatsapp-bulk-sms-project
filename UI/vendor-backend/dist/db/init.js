@@ -135,7 +135,7 @@ async function initVendorDb() {
         id INT AUTO_INCREMENT PRIMARY KEY,
         user_id INT NOT NULL,
         name VARCHAR(255) NOT NULL,
-        message_type ENUM('text','photo','video','document') NOT NULL DEFAULT 'text',
+        message_type ENUM('text','photo','video','document','template') NOT NULL DEFAULT 'text',
         target_type VARCHAR(64) NOT NULL DEFAULT 'group',
         media_url LONGTEXT NULL,
         media_filename VARCHAR(255) NULL,
@@ -149,6 +149,14 @@ async function initVendorDb() {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       ) ENGINE=InnoDB;
     `);
+        // Migration: Update existing campaigns table ENUM if already created
+        try {
+            await conn.query(`
+        ALTER TABLE campaigns 
+        MODIFY COLUMN message_type ENUM('text','photo','video','document','template') NOT NULL DEFAULT 'text';
+      `);
+        }
+        catch (migErr) { }
         // Password Reset OTPs Table
         await conn.query(`
       CREATE TABLE IF NOT EXISTS password_reset_otps (

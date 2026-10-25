@@ -136,7 +136,7 @@ export async function parseMediaPayload(
 	const defaultFilename =
 		body.filename || (mediaType === 'image' ? 'image.png' : mediaType === 'video' ? 'video.mp4' : 'document.pdf')
 	const delayMs = typeof body.delayMs !== 'undefined' ? parseInt(String(body.delayMs), 10) : 1000
-	const session = paramsSession || body.session || 'default'
+	const session = (paramsSession && paramsSession !== 'default') ? paramsSession : (body.session || paramsSession || 'default')
 
 	const mediaItems: MediaItem[] = []
 

@@ -52,10 +52,12 @@ export class Mode1Provider implements IWhatsAppProvider {
           if (contentType.includes('application/json') || buffer.toString('utf8').trim().startsWith('{')) {
             const json = JSON.parse(buffer.toString('utf8'));
             if (json.connected) return { qrCode: '' };
-            if (json.qrcode) {
+            if (json.qrcode && typeof json.qrcode === 'string' && json.qrcode.length > 50) {
               return { qrCode: json.qrcode.startsWith('data:') ? json.qrcode : `data:image/png;base64,${json.qrcode}` };
             }
-            if (json.urlcode) return { qrCode: json.urlcode };
+            if (json.status === 'INITIALIZING' || json.status === 'QRCODE' || json.status === 'QR_PENDING' || (json.message && json.message.includes('Chromium'))) {
+              return { qrCode: '' };
+            }
           }
         } catch (e: any) {
           console.warn(`[Mode1Provider] Attempt ${attempt} notice:`, e.message);
@@ -103,14 +105,11 @@ export class Mode1Provider implements IWhatsAppProvider {
         if (json.connected) {
           return { qrCode: '', status: 'connected' };
         }
-        if (json.qrcode) {
+        if (json.qrcode && typeof json.qrcode === 'string' && json.qrcode.length > 50) {
           const qr = json.qrcode.startsWith('data:') ? json.qrcode : `data:image/png;base64,${json.qrcode}`;
           return { qrCode: qr, status: 'qr_pending' };
         }
-        if (json.urlcode) {
-          return { qrCode: json.urlcode, status: 'qr_pending' };
-        }
-        if (json.status === 'INITIALIZING' || json.status === 'QRCODE' || json.status === 'QR_PENDING') {
+        if (json.status === 'INITIALIZING' || json.status === 'QRCODE' || json.status === 'QR_PENDING' || (json.message && json.message.includes('Chromium'))) {
           return { qrCode: '', status: 'qr_pending' };
         }
       }

@@ -5,7 +5,7 @@ import {
   LogOut, Wifi, WifiOff, Loader2, CheckCircle2, XCircle, Upload,
   Zap, Clock, Hash, Trash2, ChevronDown, Lock, Users, FolderPlus,
   Sparkles, Check, Play, AlertCircle, History, FileSpreadsheet,
-  FileCode, Layers, Info, Paperclip, Phone, Calendar, Hourglass, Shield
+  FileCode, Layers, Info, Paperclip, Phone, Calendar, Hourglass, Shield, LayoutTemplate, Share2
 } from 'lucide-react';
 import * as waApi from '../services/whatsappApi';
 import type { UserSession } from '../services/whatsappApi';
@@ -14,7 +14,7 @@ import { ContactManagerModal } from './ContactManagerModal';
 
 const VENDOR_URL = (import.meta.env.VITE_VENDOR_URL || import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '');
 
-type MainTab = 'text' | 'photo' | 'video' | 'document' | 'history';
+type MainTab = 'template' | 'text' | 'photo' | 'video' | 'document' | 'history';
 type AudienceType = 'single' | 'group' | 'csv' | 'paste';
 
 export const UserDashboard: React.FC = () => {
@@ -95,6 +95,18 @@ export const UserDashboard: React.FC = () => {
   const [metaSaveSuccess, setMetaSaveSuccess] = useState('');
   const [showMetaGuide, setShowMetaGuide] = useState(false);
 
+  // Mode 3: Template & MM API States
+  const [mode3Templates, setMode3Templates] = useState<any[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [selectedTemplateName, setSelectedTemplateName] = useState<string>('');
+  const [selectedTemplate, setSelectedTemplate] = useState<any | null>(null);
+  const [templateVariableValues, setTemplateVariableValues] = useState<Record<string, string>>({});
+  const [templateHeaderMediaUrl, setTemplateHeaderMediaUrl] = useState('');
+  const [templateHeaderFile, setTemplateHeaderFile] = useState<File | null>(null);
+  const [isMarketingMessagesApi, setIsMarketingMessagesApi] = useState(true);
+  const [messageActivitySharing, setMessageActivitySharing] = useState(true);
+  const [eligibilityData, setEligibilityData] = useState<any>(null);
+
   // File input refs
   const csvFileRef = useRef<HTMLInputElement>(null);
   const mediaFileRef = useRef<HTMLInputElement>(null);
@@ -128,6 +140,39 @@ export const UserDashboard: React.FC = () => {
       }
     } catch (e) {}
   }, []);
+
+  const fetchMode3TemplatesAndEligibility = useCallback(async () => {
+    setLoadingTemplates(true);
+    try {
+      const [tmplRes, eligRes] = await Promise.allSettled([
+        waApi.getMode3Templates(),
+        waApi.getMode3Eligibility()
+      ]);
+
+      if (tmplRes.status === 'fulfilled' && Array.isArray(tmplRes.value.templates)) {
+        // Filter approved templates or all templates
+        const tmpls = tmplRes.value.templates;
+        setMode3Templates(tmpls);
+        setSelectedTemplateName(prevName => {
+          if (prevName && tmpls.some((x: any) => x.name === prevName)) {
+            // Keep existing selection intact
+            return prevName;
+          }
+          const defaultTmpl = tmpls[0] || null;
+          setSelectedTemplate(defaultTmpl);
+          return defaultTmpl ? defaultTmpl.name : '';
+        });
+      }
+
+      if (eligRes.status === 'fulfilled') {
+        setEligibilityData(eligRes.value);
+      }
+    } catch (err: any) {
+      console.warn('Mode 3 templates fetch notice:', err.message);
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }, [selectedTemplateName]);
 
   // ─── Fetch Usage, Logs & Groups ─────────────────────────────────────
   const fetchUserStatus = useCallback(async (modeToUse?: string) => {
@@ -210,10 +255,14 @@ export const UserDashboard: React.FC = () => {
       fetchContactGroups();
       fetchCampaignHistory();
 
+      if (selectedMode === 'mode3') {
+        fetchMode3TemplatesAndEligibility();
+      }
+
       const interval = setInterval(() => fetchUserStatus(selectedMode), 5000);
       return () => clearInterval(interval);
     }
-  }, [token, selectedMode, fetchUserStatus, fetchContactGroups, fetchCampaignHistory]);
+  }, [token, selectedMode, fetchUserStatus, fetchContactGroups, fetchCampaignHistory, fetchMode3TemplatesAndEligibility]);
 
   // ─── Active Fast-Polling while QR is Pending Generation ─────────────
   useEffect(() => {
@@ -255,6 +304,9 @@ export const UserDashboard: React.FC = () => {
       const firstLine = lines[0].toLowerCase();
       const hasHeader = firstLine.includes('phone') || firstLine.includes('mobile') || firstLine.includes('name');
       const startIdx = hasHeader ? 1 : 0;
+      const headers = hasHeader
+        ? lines[0].split(/[,;\t]/).map(h => h.trim().replace(/^["']|["']$/g, '').toLowerCase())
+        : [];
 
       for (let i = startIdx; i < lines.length; i++) {
         const parts = lines[i].split(/[,;\t]/).map(p => p.trim().replace(/^["']|["']$/g, ''));
@@ -276,14 +328,27 @@ export const UserDashboard: React.FC = () => {
           }
         }
 
+        const variables: Record<string, string> = {};
+        if (headers.length > 0) {
+          headers.forEach((h, colIdx) => {
+            if (parts[colIdx] !== undefined) {
+              variables[h] = parts[colIdx];
+            }
+          });
+        }
+        // Capture positional columns: 1, 2, 3...
+        parts.forEach((p, pIdx) => {
+          variables[String(pIdx + 1)] = p;
+        });
+
         const cleanDigits = phone.replace(/[^\d+]/g, '');
         if (cleanDigits.length >= 7) {
-          items.push({ phone: cleanDigits, name: name || cleanDigits });
+          items.push({ phone: cleanDigits, name: name || cleanDigits, variables } as any);
         }
       }
 
       setUploadedCsvItems(items);
-      showToast(`Loaded ${items.length} valid recipient(s) from CSV`, 'success');
+      showToast(`Loaded ${items.length} valid recipient(s) with variable fields from CSV`, 'success');
     };
 
     reader.readAsText(file);
@@ -355,11 +420,19 @@ export const UserDashboard: React.FC = () => {
     });
 
     try {
-      // 1. Prepare Media Payload if photo/video/document
+      // 1. Prepare Media Payload if photo/video/document/template header
       let mediaPayload: string | undefined = undefined;
       let mediaFilename: string | undefined = undefined;
 
-      if (activeTab === 'photo' || activeTab === 'video' || activeTab === 'document') {
+      if (activeTab === 'template' && selectedMode === 'mode3') {
+        if (templateHeaderFile) {
+          mediaPayload = await getFileBase64(templateHeaderFile);
+          mediaFilename = templateHeaderFile.name;
+        } else if (templateHeaderMediaUrl.trim()) {
+          mediaPayload = templateHeaderMediaUrl.trim();
+          mediaFilename = docFilename || 'file';
+        }
+      } else if (activeTab === 'photo' || activeTab === 'video' || activeTab === 'document') {
         if (mediaSource === 'file') {
           if (!mediaFile) {
             setIsDispatching(false);
@@ -383,14 +456,20 @@ export const UserDashboard: React.FC = () => {
 
       // 2. Prepare Payload for Dispatcher
       const payload: any = {
-        campaign_name: campaignName.trim() || `${activeTab.toUpperCase()} Campaign (${new Date().toLocaleTimeString()})`,
+        campaign_name: campaignName.trim() || `${(selectedMode === 'mode3' && activeTab === 'template' ? selectedTemplateName : activeTab).toUpperCase()} Campaign (${new Date().toLocaleTimeString()})`,
         message_type: activeTab === 'history' ? 'text' : activeTab,
         target_source: audienceType === 'group' ? 'group' : 'direct',
         default_caption: messageBody,
         media_payload: mediaPayload,
         media_filename: mediaFilename,
-        delay_ms: throttleDelay,
-        mode: selectedMode
+        delay_ms: selectedMode === 'mode3' ? 200 : throttleDelay,
+        mode: selectedMode,
+        template_name: selectedMode === 'mode3' && activeTab === 'template' ? selectedTemplateName : undefined,
+        template_language: selectedTemplate?.language || 'en',
+        template_components: selectedTemplate?.components,
+        template_variable_mapping: templateVariableValues,
+        is_marketing_messages_api: (selectedTemplate?.category || '').toUpperCase() === 'MARKETING' && isMarketingMessagesApi,
+        message_activity_sharing: messageActivitySharing
       };
 
       if (audienceType === 'group') {
@@ -398,7 +477,7 @@ export const UserDashboard: React.FC = () => {
       } else if (audienceType === 'single') {
         payload.recipients = [{ to: singleRecipient.trim(), name: 'Customer' }];
       } else if (audienceType === 'csv') {
-        payload.recipients = uploadedCsvItems.map(c => ({ to: c.phone, name: c.name }));
+        payload.recipients = uploadedCsvItems.map(c => ({ to: c.phone, name: c.name, variables: (c as any).variables }));
       } else if (audienceType === 'paste') {
         const numbers = pastedNumbers.split(/\r?\n|,/).map(n => n.trim().replace(/[^\d]/g, '')).filter(n => n.length >= 7);
         payload.recipients = numbers.map(num => ({ to: num, name: num }));
@@ -471,6 +550,11 @@ export const UserDashboard: React.FC = () => {
       console.warn('[UserDashboard] Switch mode notice:', err.message);
     } finally {
       setIsSwitchingMode(false);
+      if (newMode === 'mode3') {
+        setActiveTab('template');
+      } else if (activeTab === 'template') {
+        setActiveTab('text');
+      }
       fetchUserStatus(newMode);
     }
   };
@@ -1008,7 +1092,7 @@ export const UserDashboard: React.FC = () => {
                 Please wait a few seconds while WhatsApp engine initializes.
               </p>
             </div>
-          ) : (session?.mode === selectedMode && session?.qr_code) ? (
+          ) : (session?.mode === selectedMode && session?.qr_code && session?.status === 'qr_pending') ? (
             <div style={{ textAlign: 'center', padding: '12px 0' }}>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 12 }}>
                 Scan QR Code with your WhatsApp:
@@ -1056,11 +1140,19 @@ export const UserDashboard: React.FC = () => {
             overflowX: 'auto'
           }}>
             {[
-              { id: 'text', label: '💬 Text Message', icon: MessageSquare },
-              { id: 'photo', label: '🖼️ Bulk Photo', icon: Image },
-              { id: 'video', label: '🎥 Bulk Video', icon: Video },
-              { id: 'document', label: '📄 Bulk PDF / Doc', icon: FileText },
-              { id: 'history', label: '📊 Campaign History', icon: History }
+              ...(selectedMode === 'mode3'
+                ? [
+                    { id: 'template', label: '⚡ Official Meta Template', icon: LayoutTemplate },
+                    { id: 'history', label: '📊 Campaign History', icon: History }
+                  ]
+                : [
+                    { id: 'text', label: '💬 Text Message', icon: MessageSquare },
+                    { id: 'photo', label: '🖼️ Bulk Photo', icon: Image },
+                    { id: 'video', label: '🎥 Bulk Video', icon: Video },
+                    { id: 'document', label: '📄 Bulk PDF / Doc', icon: FileText },
+                    { id: 'history', label: '📊 Campaign History', icon: History }
+                  ]
+              )
             ].map(tab => (
               <button
                 key={tab.id}
@@ -1382,42 +1474,341 @@ export const UserDashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* ─── STEP 3: MESSAGE BODY & CAPTION WITH VARIABLE CHIPS ─── */}
-              <div style={{ marginBottom: 20 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                    {activeTab === 'text' ? '2. Message Content' : '3. Media Caption'}
-                  </label>
+              {/* ─── MODE 3 TEMPLATE / MM API VIEW ─── */}
+              {selectedMode === 'mode3' && activeTab === 'template' ? (
+                <div style={{ marginBottom: 20 }}>
+                  {/* MM API Onboarding & Marketing Optimization Bar */}
+                  <div style={{
+                    background: 'linear-gradient(135deg, rgba(37,99,235,0.06) 0%, rgba(59,130,246,0.02) 100%)',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: 14,
+                    padding: '14px 18px',
+                    marginBottom: 16
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div style={{
+                          width: 36, height: 36, borderRadius: 10,
+                          background: 'rgba(37,99,235,0.12)', color: 'var(--accent-blue)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center'
+                        }}>
+                          <Sparkles size={20} />
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#0f172a' }}>
+                            Marketing Messages API (MM API) & Cloud Engine
+                          </div>
+                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                            Meta Official High-Throughput Delivery &bull; Zero Number Ban Risk
+                          </div>
+                        </div>
+                      </div>
 
-                  {/* Dynamic variable chips */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Insert tag:</span>
-                    <button
-                      type="button"
-                      onClick={() => setMessageBody(prev => prev + ' {{name}}')}
-                      style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', color: 'var(--accent-blue)' }}
-                    >
-                      {'{name}'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMessageBody(prev => prev + ' {{phone}}')}
-                      style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', color: 'var(--accent-blue)' }}
-                    >
-                      {'{phone}'}
-                    </button>
+                      {/* Onboarding / Eligibility Status Pill */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          padding: '4px 10px',
+                          borderRadius: 20,
+                          background: eligibilityData?.is_onboarded ? 'rgba(5,150,105,0.12)' : (eligibilityData?.is_eligible ? 'rgba(37,99,235,0.12)' : 'rgba(245,158,11,0.12)'),
+                          color: eligibilityData?.is_onboarded ? 'var(--accent-green)' : (eligibilityData?.is_eligible ? 'var(--accent-blue)' : 'var(--accent-amber)')
+                        }}>
+                          {eligibilityData?.is_onboarded ? '🟢 MM API ONBOARDED' : (eligibilityData?.is_eligible ? '🔵 MM API ELIGIBLE' : '🟡 CLOUD API ACTIVE')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Marketing Messages Activity Sharing Toggle */}
+                    <div style={{
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: '1px dashed #dbeafe',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.76rem', color: '#334155' }}>
+                        <Share2 size={14} style={{ color: 'var(--accent-blue)' }} />
+                        <span><strong>Event Activity Sharing:</strong> Share delivery & read stats with Meta for automated marketing optimization</span>
+                      </div>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700 }}>
+                        <input
+                          type="checkbox"
+                          checked={messageActivitySharing}
+                          onChange={e => setMessageActivitySharing(e.target.checked)}
+                          style={{ cursor: 'pointer' }}
+                        />
+                        <span>Enabled (Recommended)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Template Picker & Live Preview Card */}
+                  <div style={{
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: 14,
+                    padding: '16px',
+                    marginBottom: 16
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                      <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        2. Select Pre-Approved Meta Template
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={fetchMode3TemplatesAndEligibility}
+                        disabled={loadingTemplates}
+                        style={{ fontSize: '0.74rem', padding: '4px 8px' }}
+                      >
+                        <RefreshCw size={12} className={loadingTemplates ? 'wa-spin' : ''} /> {loadingTemplates ? 'Refreshing...' : 'Sync Templates'}
+                      </button>
+                    </div>
+
+                    {loadingTemplates ? (
+                      <div style={{ textAlign: 'center', padding: '20px 0', color: '#64748b', fontSize: '0.82rem' }}>
+                        <Loader2 size={20} className="wa-spin" style={{ margin: '0 auto 6px' }} />
+                        <div>Fetching approved templates from Meta Cloud API...</div>
+                      </div>
+                    ) : mode3Templates.length === 0 ? (
+                      <div style={{ background: '#fff', border: '1px dashed #cbd5e1', borderRadius: 10, padding: '16px', textAlign: 'center' }}>
+                        <p style={{ margin: '0 0 8px 0', fontSize: '0.82rem', color: '#64748b' }}>
+                          No templates found in your WhatsApp Business Account.
+                        </p>
+                        <a
+                          href={`https://business.facebook.com/latest/whatsapp_manager/message_templates?business_id=${metaConfig?.waba_id || ''}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: '0.78rem', color: 'var(--accent-blue)', fontWeight: 700, textDecoration: 'underline' }}
+                        >
+                          Open WhatsApp Manager to Create / Manage Templates &rarr;
+                        </a>
+                      </div>
+                    ) : (
+                      <div>
+                        <select
+                          className="form-control"
+                          value={selectedTemplateName}
+                          onChange={e => {
+                            const name = e.target.value;
+                            setSelectedTemplateName(name);
+                            const t = mode3Templates.find(x => x.name === name);
+                            setSelectedTemplate(t || null);
+                          }}
+                          style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: 12 }}
+                        >
+                          {mode3Templates.map(t => (
+                            <option key={t.name} value={t.name}>
+                              {t.name} ({t.category || 'MARKETING'}) - [{t.language?.toUpperCase() || 'EN'}] - {t.status || 'APPROVED'}
+                            </option>
+                          ))}
+                        </select>
+
+                        {/* Live Template Content Preview Box */}
+                        {selectedTemplate && (
+                          <div style={{
+                            background: '#ffffff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 12,
+                            padding: '14px 16px',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
+                          }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                              <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+                                Template Preview
+                              </span>
+                              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-green)', background: 'rgba(5,150,105,0.1)', padding: '2px 8px', borderRadius: 6 }}>
+                                {selectedTemplate.status}
+                              </span>
+                            </div>
+
+                            {/* Template Header if present */}
+                            {selectedTemplate.components?.find((c: any) => c.type === 'HEADER') && (
+                              <div style={{ marginBottom: 10, padding: 8, background: '#f1f5f9', borderRadius: 8, fontSize: '0.78rem' }}>
+                                <strong>Header: </strong>
+                                {selectedTemplate.components.find((c: any) => c.type === 'HEADER')?.format || 'TEXT'}
+                                {selectedTemplate.components.find((c: any) => c.type === 'HEADER')?.format === 'DOCUMENT' && (
+                                  <div style={{ marginTop: 8 }}>
+                                    <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, marginBottom: 4 }}>
+                                      Attach PDF Document (Sales Invoice):
+                                    </label>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                      <input
+                                        type="file"
+                                        id="mode3-header-pdf-file"
+                                        accept=".pdf"
+                                        onChange={e => {
+                                          const f = e.target.files?.[0] || null;
+                                          if (f) setTemplateHeaderFile(f);
+                                        }}
+                                        style={{ fontSize: '0.76rem' }}
+                                      />
+                                      {templateHeaderFile && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setTemplateHeaderFile(null)}
+                                          style={{
+                                            background: '#fee2e2',
+                                            color: '#b91c1c',
+                                            border: 'none',
+                                            padding: '3px 8px',
+                                            borderRadius: 6,
+                                            fontSize: '0.7rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer'
+                                          }}
+                                        >
+                                          Remove PDF
+                                        </button>
+                                      )}
+                                    </div>
+                                    {templateHeaderFile && (
+                                      <div style={{ marginTop: 6, fontSize: '0.78rem', color: 'var(--accent-green)', fontWeight: 700 }}>
+                                        📄 Attached: {templateHeaderFile.name} ({(templateHeaderFile.size / 1024).toFixed(1)} KB)
+                                      </div>
+                                    )}
+                                    <div style={{ marginTop: 6, fontSize: '0.72rem', color: '#64748b' }}>Or enter public PDF link:</div>
+                                    <input
+                                      className="form-control"
+                                      placeholder="https://example.com/invoice.pdf"
+                                      value={templateHeaderMediaUrl}
+                                      onChange={e => setTemplateHeaderMediaUrl(e.target.value)}
+                                      style={{ fontSize: '0.78rem', marginTop: 2 }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Template Body Text */}
+                            <div style={{
+                              whiteSpace: 'pre-wrap',
+                              fontSize: '0.85rem',
+                              color: '#0f172a',
+                              lineHeight: 1.5,
+                              fontFamily: 'system-ui, -apple-system, sans-serif',
+                              background: '#f8fafc',
+                              padding: '10px 12px',
+                              borderRadius: 8,
+                              border: '1px solid #e2e8f0'
+                            }}>
+                              {selectedTemplate.components?.find((c: any) => c.type === 'BODY')?.text || 'No body text'}
+                            </div>
+
+                            {/* Dynamic Variable Input Mapper */}
+                            <div style={{ marginTop: 14 }}>
+                              <label style={{ fontSize: '0.76rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', display: 'block', marginBottom: 8 }}>
+                                3. Map Template Variables (Dynamic Values)
+                              </label>
+
+                              {(() => {
+                                const bodyText = selectedTemplate.components?.find((c: any) => c.type === 'BODY')?.text || '';
+                                const matches = bodyText.match(/\{\{(\w+)\}\}/g) || [];
+                                const uniqueVars: string[] = Array.from(new Set(matches.map((m: string) => m.replace(/[\{\}]/g, ''))));
+
+                                if (uniqueVars.length === 0) {
+                                  return (
+                                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                      This template has no dynamic variables. Ready to dispatch.
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                                    {uniqueVars.map((v: string) => (
+                                      <div key={v} style={{ background: '#f8fafc', padding: '8px 10px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                                        <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-blue)', marginBottom: 4 }}>
+                                          Variable {'{{' + v + '}}'}:
+                                        </div>
+                                        <input
+                                          className="form-control"
+                                          placeholder={`e.g. name, balance, or static value`}
+                                          value={templateVariableValues[v] || ''}
+                                          onChange={e => {
+                                            const val = e.target.value;
+                                            setTemplateVariableValues(prev => ({ ...prev, [v]: val }));
+                                          }}
+                                          style={{ fontSize: '0.78rem', padding: '5px 8px' }}
+                                        />
+                                        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setTemplateVariableValues(prev => ({ ...prev, [v]: 'name' }))}
+                                            style={{ fontSize: '0.66rem', background: '#e2e8f0', border: 'none', padding: '2px 5px', borderRadius: 4, cursor: 'pointer' }}
+                                          >
+                                            Customer Name
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setTemplateVariableValues(prev => ({ ...prev, [v]: 'phone' }))}
+                                            style={{ fontSize: '0.66rem', background: '#e2e8f0', border: 'none', padding: '2px 5px', borderRadius: 4, cursor: 'pointer' }}
+                                          >
+                                            Phone
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setTemplateVariableValues(prev => ({ ...prev, [v]: v }))}
+                                            style={{ fontSize: '0.66rem', background: '#dbeafe', color: 'var(--accent-blue)', border: 'none', padding: '2px 5px', borderRadius: 4, cursor: 'pointer', fontWeight: 700 }}
+                                            title={`Bind to recipient CSV column '${v}'`}
+                                          >
+                                            Column "{v}"
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
+              ) : (
+                /* ─── STANDARD TEXT / PHOTO / VIDEO / DOC VIEW (MODES 1 & 2) ─── */
+                <div style={{ marginBottom: 20 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      {activeTab === 'text' ? '2. Message Content' : '3. Media Caption'}
+                    </label>
 
-                <textarea
-                  className="form-control"
-                  rows={4}
-                  placeholder={activeTab === 'text' ? 'Type your message text...' : 'Enter optional photo/video/document caption...'}
-                  value={messageBody}
-                  onChange={e => setMessageBody(e.target.value)}
-                  required={activeTab === 'text'}
-                />
-              </div>
+                    {/* Dynamic variable chips */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Insert tag:</span>
+                      <button
+                        type="button"
+                        onClick={() => setMessageBody(prev => prev + ' {{name}}')}
+                        style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', color: 'var(--accent-blue)' }}
+                      >
+                        {'{name}'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMessageBody(prev => prev + ' {{phone}}')}
+                        style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '2px 6px', borderRadius: 6, fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', color: 'var(--accent-blue)' }}
+                      >
+                        {'{phone}'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <textarea
+                    className="form-control"
+                    rows={4}
+                    placeholder={activeTab === 'text' ? 'Type your message text...' : 'Enter optional photo/video/document caption...'}
+                    value={messageBody}
+                    onChange={e => setMessageBody(e.target.value)}
+                    required={activeTab === 'text'}
+                  />
+                </div>
+              )}
 
               {/* ─── STEP 4: ANTI-BAN THROTTLE (5s, 10s, 15s...) & QUOTA VERIFICATION ─── */}
               <div style={{
@@ -1444,65 +1835,74 @@ export const UserDashboard: React.FC = () => {
                   )}
                 </div>
 
-                {/* Standard Gap Delay Selector (5s, 10s, 15s, 20s, 25s, 30s...) */}
-                <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Clock size={14} style={{ color: 'var(--accent-blue)' }} /> Inter-Message Gap Delay (Anti-Ban Protection):
-                    </span>
-                    <span style={{ fontSize: '0.76rem', color: 'var(--accent-blue)', fontWeight: 800 }}>
-                      {(throttleDelay / 1000).toFixed(0)} Seconds per message
-                    </span>
+                {/* Gap Delay: Mode 3 uses instant Meta Cloud throughput, Modes 1 & 2 use Anti-Ban Throttle */}
+                {selectedMode === 'mode3' ? (
+                  <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--accent-green)', fontSize: '0.8rem', fontWeight: 700 }}>
+                      <CheckCircle2 size={16} />
+                      <span>Official Meta Cloud API: Direct High-Speed Dispatch (Zero Delay / Anti-Ban throttle bypassed)</span>
+                    </div>
                   </div>
+                ) : (
+                  <div style={{ borderTop: '1px dashed #e2e8f0', paddingTop: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Clock size={14} style={{ color: 'var(--accent-blue)' }} /> Inter-Message Gap Delay (Anti-Ban Protection):
+                      </span>
+                      <span style={{ fontSize: '0.76rem', color: 'var(--accent-blue)', fontWeight: 800 }}>
+                        {(throttleDelay / 1000).toFixed(0)} Seconds per message
+                      </span>
+                    </div>
 
-                  {/* Standard Preset Buttons */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-                    {[
-                      { s: 5, label: '5s (Fast)' },
-                      { s: 10, label: '10s (Balanced)' },
-                      { s: 15, label: '15s (Safe)' },
-                      { s: 20, label: '20s' },
-                      { s: 25, label: '25s' },
-                      { s: 30, label: '30s (Anti-Ban)' },
-                      { s: 45, label: '45s' },
-                      { s: 60, label: '60s' }
-                    ].map(item => (
-                      <button
-                        key={item.s}
-                        type="button"
-                        onClick={() => setThrottleDelay(item.s * 1000)}
-                        style={{
-                          padding: '5px 10px',
-                          borderRadius: 8,
-                          fontSize: '0.76rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          border: throttleDelay === item.s * 1000 ? '2px solid var(--accent-blue)' : '1px solid #cbd5e1',
-                          background: throttleDelay === item.s * 1000 ? 'rgba(37,99,235,0.12)' : '#ffffff',
-                          color: throttleDelay === item.s * 1000 ? 'var(--accent-blue)' : '#475569'
-                        }}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
+                    {/* Standard Preset Buttons */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {[
+                        { s: 5, label: '5s (Fast)' },
+                        { s: 10, label: '10s (Balanced)' },
+                        { s: 15, label: '15s (Safe)' },
+                        { s: 20, label: '20s' },
+                        { s: 25, label: '25s' },
+                        { s: 30, label: '30s (Anti-Ban)' },
+                        { s: 45, label: '45s' },
+                        { s: 60, label: '60s' }
+                      ].map(item => (
+                        <button
+                          key={item.s}
+                          type="button"
+                          onClick={() => setThrottleDelay(item.s * 1000)}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 8,
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: throttleDelay === item.s * 1000 ? '2px solid var(--accent-blue)' : '1px solid #cbd5e1',
+                            background: throttleDelay === item.s * 1000 ? 'rgba(37,99,235,0.12)' : '#ffffff',
+                            color: throttleDelay === item.s * 1000 ? 'var(--accent-blue)' : '#475569'
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      className="form-control"
+                      style={{ fontSize: '0.82rem', padding: '6px 10px' }}
+                      value={throttleDelay}
+                      onChange={e => setThrottleDelay(Number(e.target.value))}
+                    >
+                      <option value={5000}>5.0 Seconds (Fast Standard)</option>
+                      <option value={10000}>10.0 Seconds (Recommended Balanced)</option>
+                      <option value={15000}>15.0 Seconds (Safe Anti-Ban Mode)</option>
+                      <option value={20000}>20.0 Seconds (High Safety Mode)</option>
+                      <option value={25000}>25.0 Seconds (Slow Anti-Ban)</option>
+                      <option value={30000}>30.0 Seconds (Maximum Anti-Ban Protection)</option>
+                      <option value={45000}>45.0 Seconds (Bulk Ultra-Safe)</option>
+                      <option value={60000}>60.0 Seconds (1 Minute Throttle Guard)</option>
+                    </select>
                   </div>
-
-                  <select
-                    className="form-control"
-                    style={{ fontSize: '0.82rem', padding: '6px 10px' }}
-                    value={throttleDelay}
-                    onChange={e => setThrottleDelay(Number(e.target.value))}
-                  >
-                    <option value={5000}>5.0 Seconds (Fast Standard)</option>
-                    <option value={10000}>10.0 Seconds (Recommended Balanced)</option>
-                    <option value={15000}>15.0 Seconds (Safe Anti-Ban Mode)</option>
-                    <option value={20000}>20.0 Seconds (High Safety Mode)</option>
-                    <option value={25000}>25.0 Seconds (Slow Anti-Ban)</option>
-                    <option value={30000}>30.0 Seconds (Maximum Anti-Ban Protection)</option>
-                    <option value={45000}>45.0 Seconds (Bulk Ultra-Safe)</option>
-                    <option value={60000}>60.0 Seconds (1 Minute Throttle Guard)</option>
-                  </select>
-                </div>
+                )}
               </div>
 
               {/* ─── DISPATCH BUTTON ─── */}

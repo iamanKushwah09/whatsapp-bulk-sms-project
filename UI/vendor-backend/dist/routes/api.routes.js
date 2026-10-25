@@ -54,4 +54,6 @@ router.get('/user/quota-history', rbac_middleware_1.requireUser, user_controller
 router.post('/user/meta-business/config', rbac_middleware_1.requireUser, user_controller_1.saveMetaBusinessConfig);
 router.get('/user/meta-business/config', rbac_middleware_1.requireUser, user_controller_1.getMetaBusinessConfig);
 router.post('/user/meta-business/disconnect', rbac_middleware_1.requireUser, user_controller_1.disconnectMetaBusinessConfig);
+router.get('/user/mode3/templates', rbac_middleware_1.requireUser, user_controller_1.getMode3Templates);
+router.get('/user/mode3/eligibility', rbac_middleware_1.requireUser, user_controller_1.getMode3Eligibility);
 exports.default = router;

@@ -84,14 +84,26 @@ class Mode2Provider {
             return 'disconnected';
         }
     }
+    formatPhoneNumber(phone) {
+        let clean = (phone || '').trim().replace(/[^0-9]/g, '');
+        if (clean.length === 10 && /^[6-9]/.test(clean)) {
+            clean = '91' + clean;
+        }
+        return clean;
+    }
     async sendMessage(sessionId, to, message) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
+        const formattedTo = this.formatPhoneNumber(to);
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-message`, {
-                session: sessionId || 'default',
-                number: to,
+                session: targetSession,
+                number: formattedTo,
                 message
-            }, { timeout: 25000 });
+            }, {
+                params: { session: targetSession },
+                timeout: 25000
+            });
             return { success: Boolean(response.data.success) };
         }
         catch (error) {
@@ -101,16 +113,21 @@ class Mode2Provider {
     }
     async sendBulk(sessionId, list) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
         try {
             const response = await axios_1.default.post(`${baseUrl}/api/send-bulk`, {
-                session: sessionId || 'default',
-                numbers: list.map(item => item.to),
+                session: targetSession,
+                numbers: list.map(item => this.formatPhoneNumber(item.to)),
                 message: list[0]?.message || '',
                 delayMs: 2000
-            }, { timeout: 60000 });
+            }, {
+                params: { session: targetSession },
+                timeout: 60000
+            });
             const results = response.data.results || [];
             return list.map(item => {
-                const found = results.find((r) => r.number === item.to);
+                const formattedNum = this.formatPhoneNumber(item.to);
+                const found = results.find((r) => r.number === formattedNum || r.number === item.to);
                 return {
                     to: item.to,
                     success: found ? found.status === 'sent' : false
@@ -124,17 +141,23 @@ class Mode2Provider {
     }
     getMediaPayload(sessionId, to, base64OrUrl, caption) {
         const isBase64 = base64OrUrl.startsWith('data:') || (!base64OrUrl.startsWith('http') && base64OrUrl.length > 200);
+        const formattedTo = this.formatPhoneNumber(to);
+        const targetSession = sessionId || 'default';
         return {
-            session: sessionId || 'default',
-            number: to,
+            session: targetSession,
+            number: formattedTo,
             caption,
             ...(isBase64 ? { base64: base64OrUrl } : { path: base64OrUrl })
         };
     }
     async sendPhoto(sessionId, to, base64OrUrl, caption) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
         try {
-            const response = await axios_1.default.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(sessionId, to, base64OrUrl, caption), { timeout: 35000 });
+            const response = await axios_1.default.post(`${baseUrl}/api/send-photo`, this.getMediaPayload(targetSession, to, base64OrUrl, caption), {
+                params: { session: targetSession },
+                timeout: 35000
+            });
             return { success: Boolean(response.data.success) };
         }
         catch (error) {
@@ -147,8 +170,12 @@ class Mode2Provider {
     }
     async sendVideo(sessionId, to, base64OrUrl, caption) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
         try {
-            const response = await axios_1.default.post(`${baseUrl}/api/send-video`, this.getMediaPayload(sessionId, to, base64OrUrl, caption), { timeout: 45000 });
+            const response = await axios_1.default.post(`${baseUrl}/api/send-video`, this.getMediaPayload(targetSession, to, base64OrUrl, caption), {
+                params: { session: targetSession },
+                timeout: 45000
+            });
             return { success: Boolean(response.data.success) };
         }
         catch (error) {
@@ -161,12 +188,16 @@ class Mode2Provider {
     }
     async sendDocument(sessionId, to, base64OrUrl, filename, caption) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
         try {
             const payload = {
-                ...this.getMediaPayload(sessionId, to, base64OrUrl, caption),
+                ...this.getMediaPayload(targetSession, to, base64OrUrl, caption),
                 filename: filename || 'document.pdf'
             };
-            const response = await axios_1.default.post(`${baseUrl}/api/send-document`, payload, { timeout: 45000 });
+            const response = await axios_1.default.post(`${baseUrl}/api/send-document`, payload, {
+                params: { session: targetSession },
+                timeout: 45000
+            });
             return { success: Boolean(response.data.success) };
         }
         catch (error) {
@@ -179,10 +210,12 @@ class Mode2Provider {
     }
     async logoutSession(sessionId) {
         const baseUrl = getBaileysUrl();
+        const targetSession = sessionId || 'default';
         try {
-            await axios_1.default.post(`${baseUrl}/api/logout`, {
-                session: sessionId || 'default'
-            }, { timeout: 15000 });
+            await axios_1.default.post(`${baseUrl}/api/logout`, { session: targetSession }, {
+                params: { session: targetSession },
+                timeout: 15000
+            });
             console.log(`[Mode2Provider] Baileys session '${sessionId}' logged out.`);
         }
         catch (error) {

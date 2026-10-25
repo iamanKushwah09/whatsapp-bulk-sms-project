@@ -22,7 +22,7 @@ export default {
   startAllSession: process.env.START_ALL_SESSIONS
     ? process.env.START_ALL_SESSIONS === 'true'
     : false,
-  autoClose: process.env.AUTO_CLOSE ? parseInt(process.env.AUTO_CLOSE) : 120000,
+  autoClose: process.env.AUTO_CLOSE ? parseInt(process.env.AUTO_CLOSE) : 0,
   logQR: process.env.LOG_QR ? process.env.LOG_QR === 'true' : false,
   tokenStoreType: process.env.TOKEN_STORE_TYPE || 'file',
   maxListeners: 15,
@@ -61,7 +61,7 @@ export default {
     logger: ['console', 'file'],
   },
   createOptions: {
-    useChrome: false,
+    useChrome: true,
     puppeteerOptions: {
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || (process.platform === 'linux' ? '/usr/bin/chromium' : undefined),
       args: [
@@ -71,12 +71,11 @@ export default {
         '--disable-dev-shm-usage',
         '--disable-gpu',
         '--no-first-run',
-        '--no-zygote',
-        '--single-process',
         '--disable-accelerated-2d-canvas',
         '--no-default-browser-check',
         '--ignore-certificate-errors',
         '--ignore-ssl-errors',
+        '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
       ],
     },
     browserArgs: [
@@ -86,12 +85,11 @@ export default {
       '--disable-dev-shm-usage',
       '--disable-gpu',
       '--no-first-run',
-      '--no-zygote',
-      '--single-process',
       '--disable-accelerated-2d-canvas',
       '--no-default-browser-check',
       '--ignore-certificate-errors',
       '--ignore-ssl-errors',
+      '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
     ],
     /**
      * Example of configuring the linkPreview generator
