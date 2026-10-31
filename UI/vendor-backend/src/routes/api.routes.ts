@@ -26,6 +26,8 @@ import {
   saveMetaBusinessConfig,
   getMetaBusinessConfig,
   disconnectMetaBusinessConfig,
+  getMode3Templates,
+  getMode3Eligibility,
   logoutSession,
   sendPhoto,
   sendVideo,
@@ -88,5 +90,7 @@ router.get('/user/quota-history', requireUser, getUserSelfQuotaHistory);
 router.post('/user/meta-business/config', requireUser, saveMetaBusinessConfig);
 router.get('/user/meta-business/config', requireUser, getMetaBusinessConfig);
 router.post('/user/meta-business/disconnect', requireUser, disconnectMetaBusinessConfig);
+router.get('/user/mode3/templates', requireUser, getMode3Templates);
+router.get('/user/mode3/eligibility', requireUser, getMode3Eligibility);
 
 export default router;

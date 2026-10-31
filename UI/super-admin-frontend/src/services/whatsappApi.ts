@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const VENDOR_URL = 'http://localhost:5001';
+const VENDOR_URL = (import.meta.env.VITE_VENDOR_URL || 'http://localhost:5001').replace(/\/+$/, '');
 
 // Helper to get auth header with token
 const getAuthHeaders = () => {

@@ -1,6 +1,6 @@
 import { getDbPool, isFallback, fallbackDb } from '../db/connection';
 import { ModeRegistry } from '../providers/ModeRegistry';
-import { getCachedLicense } from '../services/phoneHome.service';
+import { getCachedLicense, performPhoneHomeCheck } from '../services/phoneHome.service';
 import { handleSendFailure } from '../services/failover.service';
 
 export interface BulkSendItem {
@@ -17,11 +17,17 @@ export interface BulkSendJob {
   sessionId: number;
   providerSessionId?: string;
   mode: string;
-  messageType?: 'text' | 'photo' | 'video' | 'document';
+  messageType?: 'text' | 'photo' | 'video' | 'document' | 'template';
   mediaPayload?: string;      // Base64 or URL
   mediaFilename?: string;     // for documents
   defaultCaption?: string;
   delayMs?: number;
+  templateName?: string;
+  templateLanguage?: string;
+  templateComponents?: any[];
+  templateVariableMapping?: Record<string, string>; // e.g. { "1": "name", "2": "balance" }
+  isMarketingMessagesApi?: boolean;
+  messageActivitySharing?: boolean;
   items: BulkSendItem[];
 }
 
@@ -63,6 +69,12 @@ export async function processBulkSendJob(job: BulkSendJob): Promise<{
     mediaFilename,
     defaultCaption,
     delayMs = 1500,
+    templateName,
+    templateLanguage = 'en',
+    templateComponents,
+    templateVariableMapping,
+    isMarketingMessagesApi,
+    messageActivitySharing,
     items
   } = job;
 
@@ -102,6 +114,23 @@ export async function processBulkSendJob(job: BulkSendJob): Promise<{
         [userId, campaignName, messageType, mediaPayload ? mediaPayload.slice(0, 500) : null, mediaFilename || null, defaultCaption || null, items.length, mode]
       );
       campaignId = res.insertId;
+    }
+  }
+
+  // 1.5 Pre-upload media attachment to Meta once for whole bulk batch if Base64
+  let uploadedMediaId: string | undefined = undefined;
+  if (messageType === 'template' && mediaPayload && provider.uploadMedia) {
+    if (!mediaPayload.startsWith('http://') && !mediaPayload.startsWith('https://')) {
+      const mimeType = (mediaFilename && mediaFilename.toLowerCase().endsWith('.pdf')) || mediaPayload.includes('pdf')
+        ? 'application/pdf'
+        : 'image/jpeg';
+      const uploadRes = await provider.uploadMedia(sessionKey, mediaPayload, mediaFilename || 'Invoice.pdf', mimeType);
+      if (uploadRes.id) {
+        uploadedMediaId = uploadRes.id;
+      } else {
+        console.error('[bulkQueue] Failed to pre-upload media to Meta:', uploadRes.error);
+        throw new Error(`Failed to upload media attachment to WhatsApp Cloud API: ${uploadRes.error}`);
+      }
     }
   }
 
@@ -166,7 +195,114 @@ export async function processBulkSendJob(job: BulkSendJob): Promise<{
       let result: { success: boolean; error?: string } = { success: false };
       const composedMessage = item.message ? interpolateText(item.message, item) : interpolateText(defaultCaption || '', item);
 
-      if (messageType === 'text') {
+      if (messageType === 'template' && templateName) {
+        if (!provider.sendTemplate) {
+          throw new Error(`Provider for mode '${mode}' does not support template messages`);
+        }
+
+        // Dynamically build clean components for recipient according to Meta API specs
+        const cleanComponents: any[] = [];
+
+        // 1. Header Document / Media attachment if provided
+        if (mediaPayload) {
+          const isPdf = (mediaFilename && mediaFilename.toLowerCase().endsWith('.pdf')) || mediaPayload.toLowerCase().includes('pdf');
+          if (uploadedMediaId) {
+            cleanComponents.push({
+              type: 'header',
+              parameters: [
+                isPdf
+                  ? {
+                      type: 'document',
+                      document: {
+                        id: uploadedMediaId,
+                        filename: mediaFilename || 'Invoice.pdf'
+                      }
+                    }
+                  : {
+                      type: 'image',
+                      image: { id: uploadedMediaId }
+                    }
+              ]
+            });
+          } else {
+            cleanComponents.push({
+              type: 'header',
+              parameters: [
+                isPdf
+                  ? {
+                      type: 'document',
+                      document: {
+                        link: mediaPayload,
+                        filename: mediaFilename || 'Invoice.pdf'
+                      }
+                    }
+                  : {
+                      type: 'image',
+                      image: { link: mediaPayload }
+                    }
+              ]
+            });
+          }
+        }
+
+        // 2. Body parameters if template has variables
+        if (templateVariableMapping && Object.keys(templateVariableMapping).length > 0) {
+          const bodyDef = templateComponents?.find((c: any) => (c.type || '').toUpperCase() === 'BODY');
+          const bodyText = bodyDef?.text || '';
+          const matchedTokens = bodyText.match(/\{\{(\w+)\}\}/g) || [];
+          const textKeys: string[] = Array.from(new Set(matchedTokens.map((m: string) => m.replace(/[\{\}]/g, ''))));
+
+          let sortedKeys: string[] = [];
+          if (textKeys.length > 0 && textKeys.every((k: string) => (templateVariableMapping as any)[k] !== undefined)) {
+            sortedKeys = textKeys;
+          } else {
+            const rawKeys = Object.keys(templateVariableMapping);
+            const isAllNumeric = rawKeys.every(k => !isNaN(Number(k)));
+            sortedKeys = isAllNumeric ? rawKeys.sort((a, b) => Number(a) - Number(b)) : rawKeys;
+          }
+
+          const bodyParameters = sortedKeys.map(k => {
+            const field = templateVariableMapping[k];
+            let val = '';
+            if (field === 'name') val = item.name || '';
+            else if (field === 'phone') val = item.to || '';
+            else if (item.variables && item.variables[field]) val = item.variables[field];
+            else if (item.variables && item.variables[k]) val = item.variables[k];
+            else if ((item as any)[field]) val = (item as any)[field];
+            else val = String(field); // Static value fallback
+
+            // Safe fallback so Meta never throws "Param text cannot be empty"
+            const safeText = String(val !== undefined && val !== null ? val : '').trim();
+            const fallbackText = (k === '1' || k === 'party_name' || k.toLowerCase().includes('name'))
+              ? (item.name || 'Customer')
+              : '-';
+
+            return {
+              type: 'text',
+              text: safeText || fallbackText
+            };
+          });
+
+          if (bodyParameters.length > 0) {
+            cleanComponents.push({
+              type: 'body',
+              parameters: bodyParameters
+            });
+          }
+        }
+
+        result = await provider.sendTemplate(
+          sessionKey,
+          item.to,
+          templateName,
+          templateLanguage || 'en',
+          cleanComponents,
+          {
+            isMarketingMessagesApi: Boolean(isMarketingMessagesApi),
+            messageActivitySharing: messageActivitySharing !== undefined ? Boolean(messageActivitySharing) : true
+          }
+        );
+      } else if (messageType === 'text') {
         result = await provider.sendMessage(sessionKey, item.to, composedMessage || 'Hello!');
       } else if (messageType === 'photo') {
         if (!mediaPayload) throw new Error('Missing photo payload');
@@ -220,6 +356,11 @@ export async function processBulkSendJob(job: BulkSendJob): Promise<{
         );
       }
     }
+  }
+
+  if (sentCount > 0) {
+    await sleep(200);
+    await performPhoneHomeCheck().catch(() => {});
   }
 
   return { total: items.length, sent: sentCount, failed: failedCount, errors, campaignId };

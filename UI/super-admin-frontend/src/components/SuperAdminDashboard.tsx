@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Key, ShieldAlert, CheckCircle2, Shield, RefreshCw, Power, Copy, Check, Edit3, Trash2, Search, X, Sparkles, Zap, Lock, KeyRound, Mail, Loader2, AlertCircle, History, Calendar, Clock } from 'lucide-react';
 
-const SUPER_ADMIN_URL = (import.meta.env.VITE_SUPER_ADMIN_URL || import.meta.env.VITE_API_URL || 'http://localhost:4001').replace(/\/+$/, '');
+const SUPER_ADMIN_URL = (import.meta.env.VITE_SUPER_ADMIN_URL || import.meta.env.VITE_API_URL || 'https://whatsapp-bulk-sms-project-rt6m.vercel.app').replace(/\/+$/, '');
 
 export const SuperAdminDashboard: React.FC = () => {
   const [token, setToken] = useState<string>(localStorage.getItem('super_admin_token') || '');
@@ -31,6 +31,7 @@ export const SuperAdminDashboard: React.FC = () => {
   const [editValidityDays, setEditValidityDays] = useState(365);
   const [editAllowedModes, setEditAllowedModes] = useState<string[]>(['mode1', 'mode2', 'mode3']);
   const [editStatus, setEditStatus] = useState('active');
+  const [editUserPassword, setEditUserPassword] = useState('');
 
   // Quota History Modal state
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
@@ -70,6 +71,8 @@ export const SuperAdminDashboard: React.FC = () => {
   useEffect(() => {
     if (token) {
       fetchData();
+      const interval = setInterval(fetchData, 4000); // Live real-time sync every 4 seconds
+      return () => clearInterval(interval);
     }
   }, [token]);
 
@@ -138,6 +141,7 @@ export const SuperAdminDashboard: React.FC = () => {
     const m = Array.isArray(lic.allowed_modes) ? lic.allowed_modes : (typeof lic.allowed_modes === 'string' ? JSON.parse(lic.allowed_modes) : ['mode1', 'mode2']);
     setEditAllowedModes(m);
     setEditStatus(lic.status || 'active');
+    setEditUserPassword('');
     setIsEditModalOpen(true);
   };
 
@@ -155,7 +159,8 @@ export const SuperAdminDashboard: React.FC = () => {
           sms_quota_total: Number(editSmsQuotaTotal),
           allowed_modes: editAllowedModes,
           validity_days: Number(editValidityDays),
-          status: editStatus
+          status: editStatus,
+          password: editUserPassword.trim() || undefined
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -795,6 +800,19 @@ export const SuperAdminDashboard: React.FC = () => {
                     </label>
                   ))}
                 </div>
+              </div>
+              <div className="form-group" style={{ marginTop: 14 }}>
+                <label>Direct Reset Client Password (Optional)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Enter new password to reset without OTP or old password (or leave blank)"
+                  value={editUserPassword}
+                  onChange={e => setEditUserPassword(e.target.value)}
+                />
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: 4 }}>
+                  ⚡ Directly updates client login password instantly without requiring OTP or current password.
+                </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--border-color)', paddingTop: 14, marginTop: 16 }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setIsEditModalOpen(false)}>

@@ -15,10 +15,12 @@ const upload = multer({
 const uploadFields = upload.any()
 
 const getSessionName = (req: Request): string => {
-	const paramSess = req.params.session
-	const querySess = req.query.session
-	if (typeof paramSess === 'string' && paramSess) return paramSess
-	if (typeof querySess === 'string' && querySess) return querySess
+	const paramSess = req.params?.session
+	const querySess = req.query?.session
+	const bodySess = req.body?.session
+	if (typeof paramSess === 'string' && paramSess.trim()) return paramSess.trim()
+	if (typeof querySess === 'string' && querySess.trim()) return querySess.trim()
+	if (typeof bodySess === 'string' && bodySess.trim()) return bodySess.trim()
 	return 'default'
 }
 

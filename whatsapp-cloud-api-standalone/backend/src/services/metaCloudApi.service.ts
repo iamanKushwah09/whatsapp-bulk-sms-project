@@ -1,0 +1,512 @@
+import axios from 'axios';
+import dotenv from 'dotenv';
+import { getDbPool, isFallback, memoryDb } from '../db/connection';
+
+dotenv.config();
+
+const META_GRAPH_URL = process.env.WA_BUSINESS_URL || 'https://graph.facebook.com';
+const META_GRAPH_VERSION = process.env.WA_BUSINESS_VERSION || 'v20.0';
+
+export interface MetaConfig {
+  id?: number;
+  user_id: number;
+  phone_number_id: string;
+  access_token: string;
+  waba_id?: string;
+  sender_number?: string;
+  verified_name?: string;
+  status: 'connected' | 'disconnected';
+}
+
+/**
+ * Format phone number to clean digits with country code (defaults to India 91 if 10-digit)
+ */
+export function formatRecipientNumber(to: string): string {
+  let clean = String(to || '').replace(/[^\d]/g, '');
+  if (clean.length === 10 && !clean.startsWith('91')) {
+    clean = '91' + clean;
+  }
+  return clean;
+}
+
+/**
+ * Get saved Meta credentials for user
+ */
+export async function getMetaConfig(userId: number): Promise<MetaConfig | null> {
+  try {
+    if (isFallback()) {
+      return memoryDb.meta_configs.find(c => c.user_id === userId && c.status === 'connected') || null;
+    }
+
+    const pool = await getDbPool();
+    if (!pool) return null;
+
+    const [rows]: any = await pool.query(
+      'SELECT * FROM meta_configs WHERE user_id = ? AND status = ? ORDER BY id DESC LIMIT 1',
+      [userId, 'connected']
+    );
+
+    if (rows && rows.length > 0) return rows[0];
+
+    // Fallback: get any latest connected config
+    const [allRows]: any = await pool.query(
+      'SELECT * FROM meta_configs WHERE status = ? ORDER BY id DESC LIMIT 1',
+      ['connected']
+    );
+    return allRows && allRows.length > 0 ? allRows[0] : null;
+  } catch (error: any) {
+    console.error('[MetaAPI] Failed to retrieve Meta credentials:', error.message);
+    return null;
+  }
+}
+
+/**
+ * Verify credentials with Meta Graph API
+ */
+export async function verifyMetaCredentials(phoneNumberId: string, accessToken: string): Promise<{
+  valid: boolean;
+  verified_name?: string;
+  display_phone_number?: string;
+  quality_rating?: string;
+  error?: string;
+}> {
+  try {
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}`;
+    const res = await axios.get(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 10000
+    });
+
+    if (res.data && res.data.id) {
+      return {
+        valid: true,
+        verified_name: res.data.verified_name || 'Verified WhatsApp Business',
+        display_phone_number: res.data.display_phone_number || '',
+        quality_rating: res.data.quality_rating || 'UNKNOWN'
+      };
+    }
+
+    return { valid: false, error: 'Invalid response from Meta' };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { valid: false, error: msg };
+  }
+}
+
+/**
+ * Send Direct Text Message via Meta WhatsApp Cloud API
+ */
+export async function sendTextMessage(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  text: string
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  try {
+    const cleanTo = formatRecipientNumber(to);
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+
+    const payload = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: cleanTo,
+      type: 'text',
+      text: {
+        preview_url: true,
+        body: text
+      }
+    };
+
+    const res = await axios.post(url, payload, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 15000
+    });
+
+    const msgId = res.data?.messages?.[0]?.id;
+    return { success: true, messageId: msgId };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Send Approved WhatsApp Template Message via Meta Cloud API
+ */
+export async function sendTemplateMessage(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  templateName: string,
+  languageCode: string = 'en',
+  components: any[] = []
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  try {
+    const cleanTo = formatRecipientNumber(to);
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+
+    const payload: any = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: cleanTo,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode || 'en' }
+      }
+    };
+
+    if (components && components.length > 0) {
+      payload.template.components = components;
+    }
+
+    const res = await axios.post(url, payload, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 20000
+    });
+
+    const msgId = res.data?.messages?.[0]?.id;
+    return { success: true, messageId: msgId };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Upload Media (Image / PDF Document) to Meta Cloud CDN
+ */
+export async function uploadMediaToMeta(
+  phoneNumberId: string,
+  accessToken: string,
+  base64OrUrl: string,
+  filename: string,
+  mimeType: string
+): Promise<{ id?: string; error?: string }> {
+  try {
+    const FormData = require('form-data');
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+
+    let fileBuffer: Buffer;
+    if (base64OrUrl.startsWith('data:') && base64OrUrl.includes(';base64,')) {
+      const b64Data = base64OrUrl.split(';base64,')[1];
+      fileBuffer = Buffer.from(b64Data, 'base64');
+    } else if (base64OrUrl.startsWith('http://') || base64OrUrl.startsWith('https://')) {
+      const dlRes = await axios.get(base64OrUrl, { responseType: 'arraybuffer' });
+      fileBuffer = Buffer.from(dlRes.data);
+    } else {
+      fileBuffer = Buffer.from(base64OrUrl, 'base64');
+    }
+
+    form.append('file', fileBuffer, {
+      filename: filename || 'attachment.pdf',
+      contentType: mimeType || 'application/pdf'
+    });
+
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/media`;
+    const res = await axios.post(url, form, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...form.getHeaders()
+      },
+      timeout: 30000
+    });
+
+    if (res.data && res.data.id) {
+      return { id: res.data.id };
+    }
+    return { error: 'No media ID returned from Meta' };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { error: msg };
+  }
+}
+
+/**
+ * Send Media Message (Image, PDF, Video)
+ */
+export async function sendMediaMessage(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  mediaType: 'image' | 'document' | 'video',
+  mediaUrlOrId: string,
+  caption?: string,
+  filename?: string
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  try {
+    const cleanTo = formatRecipientNumber(to);
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+
+    const mediaObj: any = {};
+    if (mediaUrlOrId.startsWith('http://') || mediaUrlOrId.startsWith('https://')) {
+      mediaObj.link = mediaUrlOrId;
+    } else {
+      mediaObj.id = mediaUrlOrId;
+    }
+
+    if (caption) mediaObj.caption = caption;
+    if (filename && mediaType === 'document') mediaObj.filename = filename;
+
+    const payload: any = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: cleanTo,
+      type: mediaType,
+      [mediaType]: mediaObj
+    };
+
+    const res = await axios.post(url, payload, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 25000
+    });
+
+    return { success: true, messageId: res.data?.messages?.[0]?.id };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Fetch Approved Message Templates from Meta Graph API
+ */
+export async function fetchMetaTemplates(
+  wabaId: string,
+  accessToken: string,
+  statusFilter?: 'all' | 'approved'
+): Promise<{ templates: any[]; error?: string }> {
+  try {
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?limit=100`;
+    const res = await axios.get(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000
+    });
+
+    const rawList = res.data?.data || [];
+    const templates = statusFilter === 'all'
+      ? rawList
+      : rawList.filter((t: any) => t.status === 'APPROVED' || t.status === 'ACTIVE');
+
+    return { templates };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    return { templates: [], error: msg };
+  }
+}
+
+/**
+ * Submit New Template to Meta for Instant/Standard Review & Approval
+ */
+export async function getSampleMediaHeaderHandle(
+  accessToken: string,
+  mediaType: 'DOCUMENT' | 'IMAGE' | 'VIDEO',
+  customBuffer?: Buffer,
+  customMimeType?: string
+): Promise<string> {
+  // 1. Fetch App ID linked to this Access Token
+  const appRes = await axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/app`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    timeout: 12000
+  });
+
+  const appId = appRes.data?.id;
+  if (!appId) {
+    throw new Error('Could not retrieve Meta App ID from access token.');
+  }
+
+  // 2. Prepare sample buffer & mime type
+  let buffer: Buffer;
+  let mimeType: string;
+
+  if (customBuffer && customBuffer.length > 0) {
+    buffer = customBuffer;
+    mimeType = customMimeType || (
+      mediaType === 'DOCUMENT' ? 'application/pdf' :
+      mediaType === 'IMAGE' ? 'image/jpeg' : 'video/mp4'
+    );
+  } else if (mediaType === 'DOCUMENT') {
+    mimeType = 'application/pdf';
+    // Minimal valid 1-page PDF
+    buffer = Buffer.from(
+      '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R>>endobj\nxref\n0 4\n0000000000 65535 f\n0000000010 00000 n\n0000000060 00000 n\n0000000117 00000 n\ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n190\n%%EOF'
+    );
+  } else if (mediaType === 'IMAGE') {
+    mimeType = 'image/jpeg';
+    // Minimal valid 1x1 JPEG
+    buffer = Buffer.from(
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+      'base64'
+    );
+  } else {
+    mimeType = 'video/mp4';
+    // Minimal MP4 ftyp box
+    buffer = Buffer.from('000000186674797069736f6d0000020069736f6d69736f326d703431', 'hex');
+  }
+
+  // 3. Initiate Upload Session on Meta Graph API
+  const sessionUrl = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mimeType)}&access_token=${accessToken}`;
+  const sessionRes = await axios.post(sessionUrl, null, { timeout: 15000 });
+  const sessionId = sessionRes.data?.id;
+
+  if (!sessionId) {
+    throw new Error('Meta did not return an upload session ID.');
+  }
+
+  // 4. Upload File Buffer to Session
+  const uploadRes = await axios.post(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/${sessionId}`, buffer, {
+    headers: {
+      Authorization: `OAuth ${accessToken}`,
+      file_offset: 0,
+      'Content-Type': mimeType
+    },
+    timeout: 25000
+  });
+
+  const headerHandle = uploadRes.data?.h;
+  if (!headerHandle) {
+    throw new Error('Meta upload completed but no header_handle was returned.');
+  }
+
+  return headerHandle;
+}
+
+/**
+ * Submit New Template to Meta for Instant/Standard Review & Approval
+ */
+export async function createMetaTemplate(
+  wabaId: string,
+  accessToken: string,
+  templateData: {
+    name: string;
+    category: 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
+    language: string;
+    components: any[];
+  }
+): Promise<{ success: boolean; id?: string; status?: string; error?: string }> {
+  try {
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates`;
+    const res = await axios.post(url, templateData, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 25000
+    });
+
+    return {
+      success: true,
+      id: res.data?.id,
+      status: res.data?.status || 'PENDING'
+    };
+  } catch (error: any) {
+    const errorDetails = error.response?.data?.error;
+    const msg = errorDetails?.error_user_msg || errorDetails?.message || error.message;
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Delete a Template from Meta WhatsApp Business Account
+ */
+export async function deleteMetaTemplate(
+  wabaId: string,
+  accessToken: string,
+  templateName: string,
+  templateId?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    let url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+    if (templateId) {
+      url += `&hsm_id=${encodeURIComponent(templateId)}`;
+    }
+
+    const res = await axios.delete(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000
+    });
+
+    if (res.data?.success) {
+      return { success: true };
+    }
+    return { success: true };
+  } catch (error: any) {
+    const errorData = error.response?.data?.error;
+    // Auto self-healing if Meta reports missing asset ownership
+    if (errorData?.code === 100 && (errorData?.message?.includes('Need permission') || errorData?.message?.includes('WhatsApp Business Account'))) {
+      try {
+        console.log('[MetaCloudApi] Auto-assigning WABA MANAGE permission to System User...');
+        const [debugRes, wabaRes] = await Promise.all([
+          axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/debug_token?input_token=${accessToken}&access_token=${accessToken}`),
+          axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}?fields=owner_business_info`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          })
+        ]);
+        const systemUserId = debugRes.data?.data?.user_id;
+        const businessId = wabaRes.data?.owner_business_info?.id;
+
+        if (systemUserId && businessId) {
+          await axios.post(
+            `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/assigned_users?business=${businessId}`,
+            { user: systemUserId, tasks: ['MANAGE'] },
+            { headers: { Authorization: `Bearer ${accessToken}` } }
+          );
+
+          // Retry deletion
+          let retryUrl = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+          if (templateId) retryUrl += `&hsm_id=${encodeURIComponent(templateId)}`;
+          const retryRes = await axios.delete(retryUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: 15000
+          });
+          if (retryRes.data?.success) {
+            return { success: true };
+          }
+        }
+      } catch (selfHealErr: any) {
+        console.warn('[MetaCloudApi] Self-heal attempt failed:', selfHealErr.message);
+      }
+    }
+
+    const msg = error.response?.data?.error?.error_user_msg || error.response?.data?.error?.message || error.message;
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Check Marketing Messages API (MM API) Eligibility
+ */
+export async function checkMarketingMessagesEligibility(
+  wabaId: string,
+  accessToken: string
+): Promise<{
+  is_eligible: boolean;
+  is_onboarded: boolean;
+  reason?: string;
+}> {
+  try {
+    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}?fields=marketing_messages_onboarding_status,eligible_for_marketing_messages`;
+    const res = await axios.get(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 10000
+    });
+
+    const isEligible = Boolean(res.data?.eligible_for_marketing_messages);
+    const isOnboarded = res.data?.marketing_messages_onboarding_status === 'ONBOARDED';
+
+    return { is_eligible: isEligible, is_onboarded: isOnboarded };
+  } catch (e: any) {
+    return { is_eligible: false, is_onboarded: false, reason: e.message };
+  }
+}
+

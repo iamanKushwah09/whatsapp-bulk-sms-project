@@ -75,12 +75,16 @@ export async function getFrontendQr(req: Request, res: Response): Promise<any> {
       }
     }
 
-    // 2. If client is not connected and does not have active QR code, reinitialize session
-    const isStaleInitializing = client && (client.status === 'INITIALIZING' || client.status === 'QR_PENDING' || client.status === 'STARTING') && client.initTimestamp && (Date.now() - client.initTimestamp > 90000);
+    // 2. If client is not connected and does not have active fresh QR code, reinitialize session
+    const isBrowserDead = client && (
+      (client.browser && typeof client.browser.isConnected === 'function' && !client.browser.isConnected()) ||
+      (client.page && typeof client.page.isClosed === 'function' && client.page.isClosed())
+    );
+    const isStaleInitializing = client && (client.status === 'INITIALIZING' || client.status === 'QR_PENDING' || client.status === 'STARTING') && client.initTimestamp && (Date.now() - client.initTimestamp > 120000);
     const isTerminated = client && (client.status === 'CLOSED' || client.status === 'DISCONNECTED');
 
-    if (!isConn && (!client || isTerminated || isStaleInitializing)) {
-      if (client && (isTerminated || isStaleInitializing)) {
+    if (!isConn && (!client || isTerminated || isStaleInitializing || isBrowserDead)) {
+      if (client && (isTerminated || isStaleInitializing || isBrowserDead)) {
         try {
           if (typeof client.close === 'function') await client.close();
         } catch (e) {}
@@ -98,7 +102,16 @@ export async function getFrontendQr(req: Request, res: Response): Promise<any> {
     const isJsonRequest = req.query.format === 'json' || req.headers.accept?.includes('application/json');
 
     const generateCrispQr = async (targetQrCode?: string, targetUrlCode?: string): Promise<string> => {
-      const rawCode = targetUrlCode || targetQrCode || client?.urlcode || client?.qrcode || '';
+      // 1. Prioritize authentic data:image base64 directly from WhatsApp Web canvas
+      if (typeof targetQrCode === 'string' && targetQrCode.startsWith('data:image')) {
+        return targetQrCode;
+      }
+      if (typeof client?.qrcode === 'string' && client.qrcode.startsWith('data:image')) {
+        return client.qrcode;
+      }
+
+      // 2. Fallback to generating crisp QR from raw urlCode
+      const rawCode = targetUrlCode || client?.urlcode || targetQrCode || client?.qrcode || '';
       const cleanCode = typeof rawCode === 'string'
         ? rawCode.replace(/^https:\/\/wa\.me\/settings\/linked_devices#/, '').trim()
         : '';
@@ -113,13 +126,6 @@ export async function getFrontendQr(req: Request, res: Response): Promise<any> {
             light: '#ffffff',
           },
         });
-      }
-
-      if (typeof targetQrCode === 'string' && targetQrCode.startsWith('data:image')) {
-        return targetQrCode;
-      }
-      if (typeof client?.qrcode === 'string' && client.qrcode.startsWith('data:image')) {
-        return client.qrcode;
       }
 
       return '';
@@ -150,8 +156,9 @@ export async function getFrontendQr(req: Request, res: Response): Promise<any> {
       });
     };
 
-    // 3. If QR is already ready
-    if (client?.qrcode || client?.urlcode) {
+    // 3. If QR is already ready and fresh (< 25s old)
+    const isQrFresh = client?.qrTimestamp && (Date.now() - client.qrTimestamp < 25000);
+    if ((client?.qrcode || client?.urlcode) && isQrFresh) {
       return isJsonRequest
         ? await sendJsonResponse(client.qrcode, client.urlcode)
         : await sendPngResponse(client.qrcode, client.urlcode);
@@ -262,6 +269,21 @@ export async function getFrontendStatus(
         user: userInfo?.user || null,
       });
     } else {
+      const isBrowserDead = client && (
+        (client.browser && typeof client.browser.isConnected === 'function' && !client.browser.isConnected()) ||
+        (client.page && typeof client.page.isClosed === 'function' && client.page.isClosed())
+      );
+      if (isBrowserDead || client.status === 'CLOSED' || client.status === 'DISCONNECTED') {
+        delete clientsArray[session];
+        return res.status(200).json({
+          connected: false,
+          status: 'DISCONNECTED',
+          session,
+          name: null,
+          number: null,
+          user: null,
+        });
+      }
       return res.status(200).json({
         connected: false,
         status: client.qrcode

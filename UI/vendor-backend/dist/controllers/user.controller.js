@@ -16,6 +16,8 @@ exports.getUserUsage = getUserUsage;
 exports.saveMetaBusinessConfig = saveMetaBusinessConfig;
 exports.getMetaBusinessConfig = getMetaBusinessConfig;
 exports.disconnectMetaBusinessConfig = disconnectMetaBusinessConfig;
+exports.getMode3Templates = getMode3Templates;
+exports.getMode3Eligibility = getMode3Eligibility;
 exports.getUserQuotaHistory = getUserQuotaHistory;
 exports.logoutSession = logoutSession;
 exports.sendPhoto = sendPhoto;
@@ -256,18 +258,20 @@ async function getSessionQr(req, res) {
                 liveStatus = 'connected';
                 currentQr = null;
             }
-            else if (providerStatus === 'qr_pending' || !currentQr || targetSession?.status === 'qr_pending') {
+            else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
                 if (typeof provider.fetchQr === 'function') {
                     const qrRes = await provider.fetchQr(targetSessionId);
-                    if (qrRes.qrCode) {
+                    if (qrRes.status === 'connected') {
+                        liveStatus = 'connected';
+                        currentQr = null;
+                    }
+                    else if (qrRes.qrCode) {
                         currentQr = qrRes.qrCode;
                         liveStatus = 'qr_pending';
                     }
-                    else if (targetSession?.status === 'qr_pending') {
-                        liveStatus = 'qr_pending';
-                    }
                     else {
-                        liveStatus = providerStatus;
+                        liveStatus = 'qr_pending';
+                        currentQr = null;
                     }
                 }
                 else {
@@ -276,16 +280,15 @@ async function getSessionQr(req, res) {
                         currentQr = qrRes.qrCode;
                         liveStatus = 'qr_pending';
                     }
-                    else if (providerStatus === 'qr_pending' || targetSession?.status === 'qr_pending') {
-                        liveStatus = 'qr_pending';
-                    }
                     else {
-                        liveStatus = providerStatus;
+                        liveStatus = 'qr_pending';
+                        currentQr = null;
                     }
                 }
             }
             else {
-                liveStatus = providerStatus;
+                liveStatus = 'disconnected';
+                currentQr = null;
             }
             if (targetSession && !(0, connection_1.isFallback)()) {
                 const pool = await (0, connection_1.getDbPool)();
@@ -627,7 +630,7 @@ async function dispatchCampaign(req, res) {
             });
         }
         // 3. Launch Bulk Campaign Job
-        const validatedDelay = Number(delay_ms) >= 1000 ? Number(delay_ms) : 5000;
+        const validatedDelay = Number(delay_ms) >= 0 ? Number(delay_ms) : (modeToUse === 'mode3' ? 200 : 5000);
         const summary = await (0, bulkQueue_1.processBulkSendJob)({
             campaignName: campaign_name || `Campaign-${new Date().toISOString().slice(0, 16)}`,
             userId: user.id,
@@ -639,6 +642,12 @@ async function dispatchCampaign(req, res) {
             mediaFilename: media_filename,
             defaultCaption: default_caption,
             delayMs: validatedDelay,
+            templateName: req.body.template_name,
+            templateLanguage: req.body.template_language || 'en',
+            templateComponents: req.body.template_components,
+            templateVariableMapping: req.body.template_variable_mapping,
+            isMarketingMessagesApi: Boolean(req.body.is_marketing_messages_api),
+            messageActivitySharing: req.body.message_activity_sharing !== undefined ? Boolean(req.body.message_activity_sharing) : true,
             items: targetItems
         });
         return res.json({
@@ -908,6 +917,38 @@ async function disconnectMetaBusinessConfig(req, res) {
         return res.status(500).json({ error: 'Failed to disconnect Meta config' });
     }
 }
+async function getMode3Templates(req, res) {
+    try {
+        const user = req.user;
+        if (!user)
+            return res.status(401).json({ error: 'Unauthorized' });
+        const mode3Provider = ModeRegistry_1.ModeRegistry.get('mode3');
+        if (!mode3Provider || !mode3Provider.getTemplates) {
+            return res.status(400).json({ error: 'Mode 3 provider not available' });
+        }
+        const templates = await mode3Provider.getTemplates(user.id);
+        return res.json({ templates });
+    }
+    catch (error) {
+        return res.status(500).json({ error: error.message || 'Failed to fetch Meta templates' });
+    }
+}
+async function getMode3Eligibility(req, res) {
+    try {
+        const user = req.user;
+        if (!user)
+            return res.status(401).json({ error: 'Unauthorized' });
+        const mode3Provider = ModeRegistry_1.ModeRegistry.get('mode3');
+        if (!mode3Provider || !mode3Provider.getOnboardingStatus) {
+            return res.status(400).json({ error: 'Mode 3 provider not available' });
+        }
+        const eligibility = await mode3Provider.getOnboardingStatus(user.id);
+        return res.json(eligibility);
+    }
+    catch (error) {
+        return res.status(500).json({ error: error.message || 'Failed to fetch onboarding status' });
+    }
+}
 async function getUserQuotaHistory(req, res) {
     try {
         const user = req.user;
@@ -1073,6 +1114,7 @@ async function sendPhoto(req, res) {
         if (result.success) {
             await incrementUserQuotaInternal(user.id);
             await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'image', null);
+            (0, phoneHome_service_1.performPhoneHomeCheck)().catch(() => { });
             return res.json({ success: true, message: 'Photo sent successfully', to });
         }
         else {
@@ -1110,6 +1152,7 @@ async function sendVideo(req, res) {
         if (result.success) {
             await incrementUserQuotaInternal(user.id);
             await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'video', null);
+            (0, phoneHome_service_1.performPhoneHomeCheck)().catch(() => { });
             return res.json({ success: true, message: 'Video sent successfully', to });
         }
         else {
@@ -1147,6 +1190,7 @@ async function sendDocument(req, res) {
         if (result.success) {
             await incrementUserQuotaInternal(user.id);
             await logMediaMessage(sessionIdToUse, user.id, to, 'sent', modeToUse, 'document', null);
+            (0, phoneHome_service_1.performPhoneHomeCheck)().catch(() => { });
             return res.json({ success: true, message: 'Document sent successfully', to });
         }
         else {

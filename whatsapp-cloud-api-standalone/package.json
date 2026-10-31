@@ -1,0 +1,21 @@
+{
+  "name": "whatsapp-cloud-api-standalone-platform",
+  "version": "1.0.0",
+  "description": "Standalone Meta WhatsApp Cloud API Bulk Messaging Engine with Super Admin Licensing & 5-Day Offline Grace Protection",
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "build:backend": "cd backend && npm run build",
+    "build:frontend": "cd frontend && npm run build",
+    "build:all": "npm run build:backend && npm run build:frontend",
+    "start:backend": "cd backend && npm run start",
+    "start:frontend": "cd frontend && npm run preview",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "start:pm2": "pm2 start ecosystem.config.cjs",
+    "stop:pm2": "pm2 stop ecosystem.config.cjs",
+    "restart:pm2": "pm2 restart ecosystem.config.cjs",
+    "status": "pm2 status",
+    "logs": "pm2 logs"
+  }
+}
+

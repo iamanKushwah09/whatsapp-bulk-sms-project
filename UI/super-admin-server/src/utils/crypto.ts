@@ -6,12 +6,19 @@ import path from 'path';
 let privateKeyPem: string = '';
 let publicKeyPem: string = '';
 
-const KEYS_DIR = path.resolve(__dirname, '../../keys');
+const KEYS_DIR = process.env.VERCEL ? path.join('/tmp', 'keys') : path.resolve(__dirname, '../../keys');
 const PRIVATE_KEY_PATH = path.join(KEYS_DIR, 'private.pem');
 const PUBLIC_KEY_PATH = path.join(KEYS_DIR, 'public.pem');
 
 // Auto-generate or load RS256 keypair for signing license tokens
 export function initKeys() {
+  // If keys are provided via environment variables, use them directly
+  if (process.env.RSA_PRIVATE_KEY && process.env.RSA_PUBLIC_KEY) {
+    privateKeyPem = process.env.RSA_PRIVATE_KEY.replace(/\\n/g, '\n');
+    publicKeyPem = process.env.RSA_PUBLIC_KEY.replace(/\\n/g, '\n');
+    return;
+  }
+
   try {
     if (!fs.existsSync(KEYS_DIR)) {
       fs.mkdirSync(KEYS_DIR, { recursive: true });
@@ -35,7 +42,7 @@ export function initKeys() {
     fs.writeFileSync(PRIVATE_KEY_PATH, privateKey, 'utf-8');
     fs.writeFileSync(PUBLIC_KEY_PATH, publicKey, 'utf-8');
   } catch (err: any) {
-    console.error('[Crypto] Error initializing keys:', err.message);
+    console.error('[Crypto] Error initializing keys on filesystem:', err.message);
     if (!privateKeyPem || !publicKeyPem) {
       const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
         modulusLength: 2048,
@@ -80,8 +87,9 @@ export function verifyLicenseToken(token: string): LicenseTokenPayload | null {
       if (decoded && decoded.license_id) {
         return decoded;
       }
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
     return null;
   }
 }
-

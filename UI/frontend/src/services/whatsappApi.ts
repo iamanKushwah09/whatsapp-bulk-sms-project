@@ -162,3 +162,21 @@ export async function disconnectMetaBusinessConfig(): Promise<{ success: boolean
   const res = await axios.post(`${VENDOR_URL}/user/meta-business/disconnect`, {}, getAuthHeaders());
   return res.data;
 }
+
+/** Fetch Approved Message Templates for Mode 3 */
+export async function getMode3Templates(): Promise<{ templates: any[] }> {
+  const res = await axios.get(`${VENDOR_URL}/user/mode3/templates`, getAuthHeaders());
+  return res.data;
+}
+
+/** Check Marketing Messages API Onboarding & Eligibility Status for Mode 3 */
+export async function getMode3Eligibility(): Promise<{
+  status: string;
+  waba_id?: string;
+  is_eligible: boolean;
+  is_onboarded: boolean;
+  raw?: any;
+}> {
+  const res = await axios.get(`${VENDOR_URL}/user/mode3/eligibility`, getAuthHeaders());
+  return res.data;
+}

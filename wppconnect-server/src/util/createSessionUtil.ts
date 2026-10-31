@@ -15,6 +15,9 @@
  */
 import { create, SocketState, StatusFind } from '@wppconnect-team/wppconnect';
 import { Request } from 'express';
+import child_process from 'child_process';
+import fs from 'fs';
+import path from 'path';
 
 import { download } from '../controller/sessionController';
 import { emitManager } from '../manager/socket';
@@ -57,9 +60,48 @@ export default class CreateSessionUtil {
 
       const basePuppeteerOptions = req.serverOptions.createOptions?.puppeteerOptions || {};
       const execPath = process.env.PUPPETEER_EXECUTABLE_PATH || (process.platform === 'linux' ? '/usr/bin/chromium' : undefined);
+      
+      const sessionUserDataDir = req.serverOptions.customUserDataDir
+        ? path.resolve(req.serverOptions.customUserDataDir + session)
+        : null;
+
+      if (sessionUserDataDir) {
+        try {
+          const lockFile = path.join(sessionUserDataDir, 'lockfile');
+          if (fs.existsSync(lockFile)) {
+            try {
+              fs.unlinkSync(lockFile);
+            } catch (err: any) {
+              if (process.platform === 'win32') {
+                try {
+                  const safeDir = sessionUserDataDir.replace(/\\/g, '\\\\');
+                  child_process.execSync(
+                    `powershell -Command "Get-CimInstance Win32_Process -Filter \\"name = 'chrome.exe'\\" | Where-Object { $_.CommandLine -like '*${safeDir}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"`,
+                    { timeout: 5000, stdio: 'ignore' }
+                  );
+                  const start = Date.now();
+                  while (Date.now() - start < 500) {}
+                  if (fs.existsSync(lockFile)) {
+                    fs.unlinkSync(lockFile);
+                  }
+                } catch (_) {}
+              }
+            }
+          }
+          const portFile = path.join(sessionUserDataDir, 'DevToolsActivePort');
+          if (fs.existsSync(portFile)) {
+            try {
+              fs.unlinkSync(portFile);
+            } catch (_) {}
+          }
+        } catch (lockErr: any) {
+          req.logger?.warn(`[${session}] Note on clearing stale lock files: ${lockErr.message}`);
+        }
+      }
+
       req.serverOptions.createOptions.puppeteerOptions = {
         ...basePuppeteerOptions,
-        ...(req.serverOptions.customUserDataDir ? { userDataDir: req.serverOptions.customUserDataDir + session } : {}),
+        ...(sessionUserDataDir ? { userDataDir: sessionUserDataDir } : {}),
         ...(basePuppeteerOptions.executablePath || execPath ? { executablePath: basePuppeteerOptions.executablePath || execPath } : {}),
       };
 
@@ -117,12 +159,25 @@ export default class CreateSessionUtil {
                 );
                 if (
                   statusFind === StatusFind.autocloseCalled ||
-                  statusFind === StatusFind.disconnectedMobile
+                  statusFind === StatusFind.browserClose ||
+                  statusFind === StatusFind.serverClose ||
+                  (statusFind === StatusFind.disconnectedMobile && client.status === 'CONNECTED')
                 ) {
                   client.status = 'CLOSED';
                   client.qrcode = null;
-                  client.close();
-                  clientsArray[session] = undefined;
+                  client.urlcode = null;
+                  try {
+                    client.close();
+                  } catch (e) {}
+                  delete clientsArray[session];
+                } else if (
+                  statusFind === StatusFind.isLogged ||
+                  statusFind === StatusFind.inChat ||
+                  statusFind === StatusFind.qrReadSuccess
+                ) {
+                  client.status = 'CONNECTED';
+                  client.qrcode = null;
+                  client.urlcode = null;
                 }
                 callWebHook(client, req, 'status-find', {
                   status: statusFind,
@@ -221,6 +276,7 @@ export default class CreateSessionUtil {
       status: 'QRCODE',
       qrcode: qrCode,
       urlcode: urlCode,
+      qrTimestamp: Date.now(),
     });
 
     qrCode = qrCode.replace('data:image/png;base64,', '');
