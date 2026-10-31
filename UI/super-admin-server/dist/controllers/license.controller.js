@@ -1,4 +1,7 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createLicense = createLicense;
 exports.updateLicense = updateLicense;
@@ -8,6 +11,7 @@ exports.listLicenses = listLicenses;
 exports.revokeLicense = revokeLicense;
 exports.reactivateLicense = reactivateLicense;
 exports.verifyLicense = verifyLicense;
+const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const uuid_1 = require("uuid");
 const connection_1 = require("../db/connection");
 const crypto_1 = require("../utils/crypto");
@@ -280,6 +284,23 @@ async function updateLicense(req, res) {
                 ]);
             }
         }
+        // Direct password reset by Super Admin without OTP or old password
+        const adminProvidedPassword = req.body.user_password || req.body.password;
+        if (adminProvidedPassword && String(adminProvidedPassword).trim().length >= 6) {
+            const pHash = await bcryptjs_1.default.hash(String(adminProvidedPassword).trim(), 10);
+            try {
+                const pool = await (0, connection_1.getDbPool)();
+                if (pool) {
+                    await pool.query('UPDATE wa_cloud_standalone.users SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+                    await pool.query('UPDATE vendor_db.users SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+                    await pool.query('UPDATE vendor_db.admins SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+                    console.log(`[SuperAdmin] Directly updated client user password for ${updatedEmail}`);
+                }
+            }
+            catch (err) {
+                console.warn('[SuperAdmin] Failed to sync password to user DB:', err.message);
+            }
+        }
         const quotaDiff = updatedSmsQuota - (dbLicense.sms_quota_total || 0);
         const actionType = quotaDiff > 0 ? 'quota_added' : (Number(validity_days) > 0 ? 'renewed' : 'updated');
         await logLicenseQuotaHistory({
@@ -521,14 +542,16 @@ async function verifyLicense(req, res) {
         const reportedUsers = Number(active_user_count) || 0;
         if ((0, connection_1.isFallback)()) {
             dbLicense.last_checked_at = now;
-            dbLicense.last_reported_sms_used = reportedSms;
-            dbLicense.last_reported_active_users = reportedUsers;
+            dbLicense.last_reported_sms_used = Math.max(dbLicense.last_reported_sms_used || 0, reportedSms);
+            dbLicense.last_reported_active_users = Math.max(dbLicense.last_reported_active_users || 0, reportedUsers);
         }
         else {
             const pool = await (0, connection_1.getDbPool)();
             if (pool) {
                 await pool.query(`UPDATE licenses 
-           SET last_checked_at = ?, last_reported_sms_used = ?, last_reported_active_users = ? 
+           SET last_checked_at = ?, 
+               last_reported_sms_used = GREATEST(COALESCE(last_reported_sms_used, 0), ?), 
+               last_reported_active_users = GREATEST(COALESCE(last_reported_active_users, 0), ?) 
            WHERE license_id = ?`, [now, reportedSms, reportedUsers, license_id]);
             }
         }

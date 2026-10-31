@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { getDbPool, isFallback, fallbackDb } from '../db/connection';
 import { signLicenseToken, verifyLicenseToken } from '../utils/crypto';
@@ -317,6 +318,23 @@ export async function updateLicense(req: Request, res: Response) {
       }
     }
 
+    // Direct password reset by Super Admin without OTP or old password
+    const adminProvidedPassword = req.body.user_password || req.body.password;
+    if (adminProvidedPassword && String(adminProvidedPassword).trim().length >= 6) {
+      const pHash = await bcrypt.hash(String(adminProvidedPassword).trim(), 10);
+      try {
+        const pool = await getDbPool();
+        if (pool) {
+          await pool.query('UPDATE wa_cloud_standalone.users SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+          await pool.query('UPDATE vendor_db.users SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+          await pool.query('UPDATE vendor_db.admins SET password_hash = ? WHERE LOWER(email) = ?', [pHash, updatedEmail.toLowerCase()]).catch(() => null);
+          console.log(`[SuperAdmin] Directly updated client user password for ${updatedEmail}`);
+        }
+      } catch (err: any) {
+        console.warn('[SuperAdmin] Failed to sync password to user DB:', err.message);
+      }
+    }
+
     const quotaDiff = updatedSmsQuota - (dbLicense.sms_quota_total || 0);
     const actionType = quotaDiff > 0 ? 'quota_added' : (Number(validity_days) > 0 ? 'renewed' : 'updated');
 
@@ -583,14 +601,16 @@ export async function verifyLicense(req: Request, res: Response) {
 
     if (isFallback()) {
       dbLicense.last_checked_at = now;
-      dbLicense.last_reported_sms_used = reportedSms;
-      dbLicense.last_reported_active_users = reportedUsers;
+      dbLicense.last_reported_sms_used = Math.max(dbLicense.last_reported_sms_used || 0, reportedSms);
+      dbLicense.last_reported_active_users = Math.max(dbLicense.last_reported_active_users || 0, reportedUsers);
     } else {
       const pool = await getDbPool();
       if (pool) {
         await pool.query(
           `UPDATE licenses 
-           SET last_checked_at = ?, last_reported_sms_used = ?, last_reported_active_users = ? 
+           SET last_checked_at = ?, 
+               last_reported_sms_used = GREATEST(COALESCE(last_reported_sms_used, 0), ?), 
+               last_reported_active_users = GREATEST(COALESCE(last_reported_active_users, 0), ?) 
            WHERE license_id = ?`,
           [now, reportedSms, reportedUsers, license_id]
         );

@@ -359,7 +359,8 @@ export async function processBulkSendJob(job: BulkSendJob): Promise<{
   }
 
   if (sentCount > 0) {
-    performPhoneHomeCheck().catch(() => {});
+    await sleep(200);
+    await performPhoneHomeCheck().catch(() => {});
   }
 
   return { total: items.length, sent: sentCount, failed: failedCount, errors, campaignId };

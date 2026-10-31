@@ -78,6 +78,19 @@ async function initDb() {
         priority INT NOT NULL DEFAULT 1
       ) ENGINE=InnoDB;
     `);
+        await conn.query(`
+      CREATE TABLE IF NOT EXISTS password_reset_otps (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        email VARCHAR(255) NOT NULL,
+        user_type VARCHAR(50) DEFAULT 'super_admin',
+        otp_hash VARCHAR(255) NOT NULL,
+        attempts INT DEFAULT 0,
+        expires_at DATETIME NOT NULL,
+        is_used TINYINT(1) DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_email_type (email, user_type)
+      ) ENGINE=InnoDB;
+    `);
         // Seed default modes if table empty
         const [modes] = await conn.query('SELECT COUNT(*) as count FROM mode_config');
         if (modes[0].count === 0) {

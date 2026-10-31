@@ -189,12 +189,25 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
             [adminId]
           );
           smsUsedCount = Number(sRows[0]?.total) || 0;
+
+          const [mRows]: any = await pool.query(
+            "SELECT COUNT(*) as total_msgs FROM wa_messages WHERE status = 'sent' AND user_id IN (SELECT id FROM users WHERE admin_id = ?)",
+            [adminId]
+          );
+          if (mRows && mRows[0]?.total_msgs) {
+            smsUsedCount = Math.max(smsUsedCount, Number(mRows[0].total_msgs));
+          }
         } else {
           const [uRows]: any = await pool.query("SELECT COUNT(*) as count FROM users WHERE status = 'active'");
           activeUserCount = Number(uRows[0]?.count) || 0;
 
           const [sRows]: any = await pool.query('SELECT SUM(sms_quota_used) as total FROM users');
           smsUsedCount = Number(sRows[0]?.total) || 0;
+
+          const [mRows]: any = await pool.query("SELECT COUNT(*) as total_msgs FROM wa_messages WHERE status = 'sent'");
+          if (mRows && mRows[0]?.total_msgs) {
+            smsUsedCount = Math.max(smsUsedCount, Number(mRows[0].total_msgs));
+          }
         }
       }
     }

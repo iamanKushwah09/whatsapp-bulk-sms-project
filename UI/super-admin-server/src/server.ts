@@ -47,3 +47,7 @@ async function startServer() {
 startServer().catch(err => {
   console.error('Fatal error starting super-admin-server:', err);
 });
+
+export { app };
+export default app;
+

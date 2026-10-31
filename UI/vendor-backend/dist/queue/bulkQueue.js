@@ -293,7 +293,8 @@ async function processBulkSendJob(job) {
         }
     }
     if (sentCount > 0) {
-        (0, phoneHome_service_1.performPhoneHomeCheck)().catch(() => { });
+        await sleep(200);
+        await (0, phoneHome_service_1.performPhoneHomeCheck)().catch(() => { });
     }
     return { total: items.length, sent: sentCount, failed: failedCount, errors, campaignId };
 }
