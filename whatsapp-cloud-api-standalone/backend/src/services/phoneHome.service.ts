@@ -171,7 +171,10 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
   }
 
   // Count local total used SMS
-  let localSmsUsed = activeLicense?.sms_quota_used || 0;
+  let localSmsUsed = (activeLicense && activeLicense.license_id === targetLicenseId)
+    ? (activeLicense.sms_quota_used || 0)
+    : 0;
+
   try {
     if (isFallback()) {
       const memCampaigns = memoryDb.campaigns.reduce((acc, c) => acc + (c.sent_count || 0), 0);
@@ -189,9 +192,11 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
           const dbLogs = Number(logRows[0].total_logs) || 0;
           localSmsUsed = Math.max(localSmsUsed, dbLogs);
         }
-        const [cacheRows]: any = await pool.query('SELECT sms_quota_used FROM system_license_cache WHERE id = 1');
+        const [cacheRows]: any = await pool.query('SELECT license_id, sms_quota_used FROM system_license_cache WHERE id = 1');
         if (cacheRows && cacheRows[0]?.sms_quota_used !== null && cacheRows[0]?.sms_quota_used !== undefined) {
-          localSmsUsed = Math.max(localSmsUsed, Number(cacheRows[0].sms_quota_used));
+          if (!cacheRows[0].license_id || cacheRows[0].license_id === targetLicenseId) {
+            localSmsUsed = Math.max(localSmsUsed, Number(cacheRows[0].sms_quota_used));
+          }
         }
       }
     }
@@ -215,6 +220,9 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
 
     if (response.data && response.data.valid) {
       const nowIso = new Date().toISOString();
+      const serverSmsUsed = Number(response.data.license?.sms_quota_used ?? response.data.sms_quota_used) || 0;
+      const finalSmsUsed = Math.max(localSmsUsed, serverSmsUsed);
+
       activeLicense = {
         valid: true,
         status: response.data.status || 'active',
@@ -222,7 +230,7 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
         admin_email: response.data.license?.admin_email || activeLicense?.admin_email || '',
         admin_name: response.data.license?.admin_name || activeLicense?.admin_name || '',
         sms_quota_total: Number(response.data.license?.sms_quota_total) || 1000,
-        sms_quota_used: localSmsUsed,
+        sms_quota_used: finalSmsUsed,
         expires_at: response.data.license?.expires_at || null,
         last_synced_at: nowIso,
         last_successful_sync_at: nowIso,
@@ -238,6 +246,9 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
       const reportedStatus = response.data?.status || 'revoked';
       console.warn(`[PhoneHome] Super Admin rejected license: status=${reportedStatus}`);
 
+      const serverSmsUsed = Number(response.data?.license?.sms_quota_used ?? response.data?.sms_quota_used) || 0;
+      const finalSmsUsed = Math.max(localSmsUsed, serverSmsUsed);
+
       activeLicense = {
         valid: false,
         status: reportedStatus,
@@ -245,7 +256,7 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
         admin_email: response.data?.license?.admin_email || activeLicense?.admin_email || '',
         admin_name: response.data?.license?.admin_name || activeLicense?.admin_name || '',
         sms_quota_total: 0,
-        sms_quota_used: localSmsUsed,
+        sms_quota_used: finalSmsUsed,
         expires_at: response.data?.license?.expires_at || null,
         last_synced_at: new Date().toISOString(),
         last_successful_sync_at: activeLicense?.last_successful_sync_at || '',
