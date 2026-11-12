@@ -98,6 +98,176 @@ export async function verifyMetaCredentials(phoneNumberId: string, accessToken: 
 }
 
 /**
+ * Exchange Meta Embedded Signup OAuth Code for Access Token and Automatically Discover WABA & Phone ID
+ */
+export async function exchangeEmbeddedSignupCode(
+  code: string,
+  explicitWabaId?: string,
+  explicitPhoneId?: string
+): Promise<{
+  access_token: string;
+  phone_number_id: string;
+  waba_id: string;
+  sender_number?: string;
+  verified_name?: string;
+}> {
+  const cfg = configManager.getConfig();
+  const appId = (cfg.META_APP_ID || process.env.META_APP_ID || '').trim();
+  const appSecret = (cfg.META_APP_SECRET || process.env.META_APP_SECRET || '').trim();
+  const graphBase = cfg.WA_BUSINESS_URL || 'https://graph.facebook.com';
+  const graphVer = cfg.WA_BUSINESS_VERSION || 'v20.0';
+
+  if (!appId || !appSecret) {
+    throw new Error('Meta App ID and Meta App Secret must be configured in System Settings or Environment Variables to use 1-Click Embedded Signup.');
+  }
+
+  // 1. Exchange OAuth code for User Access Token
+  const tokenUrl = `${graphBase}/${graphVer}/oauth/access_token`;
+  let shortLivedToken = '';
+  try {
+    const tokenRes = await axios.get(tokenUrl, {
+      params: {
+        client_id: appId,
+        client_secret: appSecret,
+        code: code
+      },
+      timeout: 15000
+    });
+    shortLivedToken = tokenRes.data?.access_token;
+  } catch (err: any) {
+    const msg = err.response?.data?.error?.message || err.message;
+    throw new Error(`Failed to exchange Meta code for access token: ${msg}`);
+  }
+
+  if (!shortLivedToken) {
+    throw new Error('Meta did not return an access token for the provided code.');
+  }
+
+  // 2. Exchange for Long-Lived Access Token (60 days)
+  let userAccessToken = shortLivedToken;
+  try {
+    const longTokenRes = await axios.get(tokenUrl, {
+      params: {
+        grant_type: 'fb_exchange_token',
+        client_id: appId,
+        client_secret: appSecret,
+        fb_exchange_token: shortLivedToken
+      },
+      timeout: 15000
+    });
+    if (longTokenRes.data?.access_token) {
+      userAccessToken = longTokenRes.data.access_token;
+    }
+  } catch (longErr: any) {
+    console.warn('[MetaAPI] Could not upgrade to long-lived token, continuing with standard token:', longErr.message);
+  }
+
+  // 3. Inspect token to discover WABA ID from granular scopes
+  let resolvedWabaId = explicitWabaId ? String(explicitWabaId).trim() : '';
+  try {
+    const debugUrl = `${graphBase}/${graphVer}/debug_token`;
+    const debugRes = await axios.get(debugUrl, {
+      params: {
+        input_token: userAccessToken,
+        access_token: `${appId}|${appSecret}`
+      },
+      timeout: 10000
+    });
+
+    const granularScopes = debugRes.data?.data?.granular_scopes || [];
+    const waScope = granularScopes.find((s: any) =>
+      s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging'
+    );
+    if (!resolvedWabaId && waScope && Array.isArray(waScope.target_ids) && waScope.target_ids.length > 0) {
+      resolvedWabaId = String(waScope.target_ids[0]);
+    }
+  } catch (debugErr: any) {
+    console.warn('[MetaAPI] debug_token lookup failed:', debugErr.message);
+  }
+
+  // 4. Fallback WABA discovery via /me/businesses or /me
+  if (!resolvedWabaId) {
+    try {
+      const meUrl = `${graphBase}/${graphVer}/me?fields=id,name,whatsapp_business_accounts`;
+      const meRes = await axios.get(meUrl, {
+        headers: { Authorization: `Bearer ${userAccessToken}` },
+        timeout: 10000
+      });
+      const wabas = meRes.data?.whatsapp_business_accounts?.data;
+      if (Array.isArray(wabas) && wabas.length > 0) {
+        resolvedWabaId = String(wabas[0].id);
+      }
+    } catch (meErr: any) {
+      console.warn('[MetaAPI] /me WABA query warning:', meErr.message);
+    }
+  }
+
+  // 5. Discover Phone Number ID and details from WABA
+  let resolvedPhoneId = explicitPhoneId ? String(explicitPhoneId).trim() : '';
+  let verifiedName = 'Official WhatsApp Business';
+  let senderNumber = '';
+
+  if (resolvedWabaId) {
+    try {
+      const phoneUrl = `${graphBase}/${graphVer}/${resolvedWabaId}/phone_numbers?fields=id,verified_name,display_phone_number,quality_rating`;
+      const phoneRes = await axios.get(phoneUrl, {
+        headers: { Authorization: `Bearer ${userAccessToken}` },
+        timeout: 10000
+      });
+      const phones = phoneRes.data?.data;
+      if (Array.isArray(phones) && phones.length > 0) {
+        const matched = resolvedPhoneId ? phones.find((p: any) => p.id === resolvedPhoneId) : phones[0];
+        const chosen = matched || phones[0];
+        resolvedPhoneId = chosen.id;
+        if (chosen.verified_name) verifiedName = chosen.verified_name;
+        if (chosen.display_phone_number) senderNumber = chosen.display_phone_number;
+      }
+    } catch (pErr: any) {
+      console.warn('[MetaAPI] Phone numbers query error:', pErr.message);
+    }
+  }
+
+  // 6. Direct phone verification if phone ID is present
+  if (resolvedPhoneId) {
+    try {
+      const v = await verifyMetaCredentials(resolvedPhoneId, userAccessToken);
+      if (v.valid) {
+        if (v.verified_name) verifiedName = v.verified_name;
+        if (v.display_phone_number) senderNumber = v.display_phone_number;
+      }
+    } catch (vErr: any) {
+      console.warn('[MetaAPI] Direct phone check warning:', vErr.message);
+    }
+  }
+
+  if (!resolvedPhoneId) {
+    throw new Error('Meta Embedded Signup completed, but could not discover a valid Phone Number ID for the WhatsApp Business Account. Please verify your phone number setup in Meta Business Manager.');
+  }
+
+  // 7. Auto-subscribe app to WABA Webhooks for instant real-time message receipts
+  if (resolvedWabaId) {
+    try {
+      const subUrl = `${graphBase}/${graphVer}/${resolvedWabaId}/subscribed_apps`;
+      await axios.post(subUrl, {}, {
+        headers: { Authorization: `Bearer ${userAccessToken}` },
+        timeout: 8000
+      });
+      console.log(`[MetaAPI] Successfully subscribed app to WABA webhooks: ${resolvedWabaId}`);
+    } catch (subErr: any) {
+      console.warn('[MetaAPI] Subscribed app note:', subErr.response?.data?.error?.message || subErr.message);
+    }
+  }
+
+  return {
+    access_token: userAccessToken,
+    phone_number_id: resolvedPhoneId,
+    waba_id: resolvedWabaId || '',
+    sender_number: senderNumber,
+    verified_name: verifiedName
+  };
+}
+
+/**
  * Send Direct Text Message via Meta WhatsApp Cloud API
  */
 export async function sendTextMessage(

@@ -1,5 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, CheckCircle2, Sparkles, Loader2, Unlink, HelpCircle } from 'lucide-react';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  Sparkles,
+  Loader2,
+  Unlink,
+  HelpCircle,
+  Zap,
+  Key,
+  ExternalLink,
+  Settings,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle
+} from 'lucide-react';
 import api from '../services/api';
 
 interface MetaConfigCardProps {
@@ -13,7 +27,24 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   const [error, setError] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
 
-  // Form Inputs
+  // Tab State: 'embedded' (1-click industry standard) vs 'manual' (advanced API keys)
+  const [connectTab, setConnectTab] = useState<'embedded' | 'manual'>('embedded');
+
+  // Embedded Signup State
+  const [embeddedConfig, setEmbeddedConfig] = useState<{
+    configured: boolean;
+    app_id?: string;
+    config_id?: string;
+    version?: string;
+  } | null>(null);
+  const [connectingEmbedded, setConnectingEmbedded] = useState(false);
+  const [showEmbeddedSetup, setShowEmbeddedSetup] = useState(false);
+  const [quickAppId, setQuickAppId] = useState('');
+  const [quickAppSecret, setQuickAppSecret] = useState('');
+  const [quickConfigId, setQuickConfigId] = useState('');
+  const [savingQuickConfig, setSavingQuickConfig] = useState(false);
+
+  // Manual Form Inputs
   const [phoneId, setPhoneId] = useState('');
   const [token, setToken] = useState('');
   const [wabaId, setWabaId] = useState('');
@@ -22,15 +53,23 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   const fetchConfig = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/meta/config');
-      setConfig(res.data?.config);
-      if (res.data?.config) {
-        setPhoneId(res.data.config.phone_number_id || '');
-        setWabaId(res.data.config.waba_id || '');
-        setSenderNumber(res.data.config.sender_number || '');
+      const [confRes, embedRes] = await Promise.all([
+        api.get('/meta/config').catch(() => ({ data: { config: null } })),
+        api.get('/meta/embedded-config').catch(() => ({ data: { configured: false } }))
+      ]);
+
+      setConfig(confRes.data?.config);
+      if (confRes.data?.config) {
+        setPhoneId(confRes.data.config.phone_number_id || '');
+        setWabaId(confRes.data.config.waba_id || '');
+        setSenderNumber(confRes.data.config.sender_number || '');
       }
+
+      setEmbeddedConfig(embedRes.data || { configured: false });
+      if (embedRes.data?.app_id) setQuickAppId(embedRes.data.app_id);
+      if (embedRes.data?.config_id) setQuickConfigId(embedRes.data.config_id);
     } catch (err: any) {
-      console.error(err);
+      console.error('Error fetching Meta config:', err);
     } finally {
       setLoading(false);
     }
@@ -40,7 +79,148 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
     fetchConfig();
   }, []);
 
-  const handleSave = async (e: React.FormEvent) => {
+  // Launch Official Meta WhatsApp Embedded Signup Popup
+  const handleLaunchEmbeddedSignup = () => {
+    if (!embeddedConfig?.configured) {
+      setShowEmbeddedSetup(true);
+      return;
+    }
+
+    setConnectingEmbedded(true);
+    setError(null);
+
+    const initAndLogin = () => {
+      try {
+        const FB = (window as any).FB;
+        if (!FB) {
+          setError('Facebook SDK failed to load. Please check your internet connection or ad-blocker.');
+          setConnectingEmbedded(false);
+          return;
+        }
+
+        FB.init({
+          appId: embeddedConfig.app_id,
+          autoLogAppEvents: true,
+          xfbml: true,
+          version: embeddedConfig.version || 'v20.0'
+        });
+
+        // Listen for Meta session messages (WABA ID & Phone Number ID)
+        let capturedSessionData: { phone_number_id?: string; waba_id?: string } = {};
+
+        const messageHandler = (event: MessageEvent) => {
+          if (event.origin !== 'https://www.facebook.com' && event.origin !== 'https://web.facebook.com') {
+            return;
+          }
+          try {
+            const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+            if (data?.type === 'WA_EMBEDDED_SIGNUP') {
+              if (data.event === 'FINISH') {
+                capturedSessionData = {
+                  phone_number_id: data.data?.phone_number_id,
+                  waba_id: data.data?.waba_id
+                };
+              } else if (data.event === 'CANCEL') {
+                setConnectingEmbedded(false);
+              }
+            }
+          } catch {
+            // Ignore non-json messages
+          }
+        };
+
+        window.addEventListener('message', messageHandler);
+
+        // Open official Meta Login for Business dialog
+        FB.login((response: any) => {
+          window.removeEventListener('message', messageHandler);
+
+          if (response.authResponse?.code) {
+            const code = response.authResponse.code;
+            api.post('/meta/embedded-exchange', {
+              code,
+              phone_number_id: capturedSessionData.phone_number_id,
+              waba_id: capturedSessionData.waba_id
+            }).then(async () => {
+              await fetchConfig();
+              if (onStatusChanged) onStatusChanged();
+            }).catch(err => {
+              setError(err.response?.data?.error || err.message || 'Meta Embedded Signup verification failed');
+            }).finally(() => {
+              setConnectingEmbedded(false);
+            });
+          } else {
+            setConnectingEmbedded(false);
+            if (response.status !== 'unknown') {
+              setError('Facebook authorization was cancelled or not granted.');
+            }
+          }
+        }, {
+          config_id: embeddedConfig.config_id,
+          response_type: 'code',
+          override_default_response_type: true,
+          extras: {
+            setup: {},
+            featureType: '',
+            sessionInfoVersion: '2'
+          }
+        });
+      } catch (err: any) {
+        setError(err.message || 'Failed to initialize Meta Login');
+        setConnectingEmbedded(false);
+      }
+    };
+
+    if (!(window as any).FB) {
+      const script = document.createElement('script');
+      script.src = 'https://connect.facebook.net/en_US/sdk.js';
+      script.async = true;
+      script.defer = true;
+      script.crossOrigin = 'anonymous';
+      script.onload = () => initAndLogin();
+      script.onerror = () => {
+        setError('Failed to load Facebook SDK. Please check your connection or disable ad-blocker.');
+        setConnectingEmbedded(false);
+      };
+      document.body.appendChild(script);
+    } else {
+      initAndLogin();
+    }
+  };
+
+  // Save Embedded Setup parameters directly from UI
+  const handleSaveQuickSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickAppId.trim() || !quickAppSecret.trim() || !quickConfigId.trim()) {
+      setError('Please fill Meta App ID, App Secret, and Embedded Config ID.');
+      return;
+    }
+
+    setSavingQuickConfig(true);
+    setError(null);
+    try {
+      await api.put('/system/config', {
+        META_APP_ID: quickAppId.trim(),
+        META_APP_SECRET: quickAppSecret.trim(),
+        META_CONFIG_ID: quickConfigId.trim()
+      });
+
+      setEmbeddedConfig({
+        configured: true,
+        app_id: quickAppId.trim(),
+        config_id: quickConfigId.trim(),
+        version: 'v20.0'
+      });
+      setShowEmbeddedSetup(false);
+    } catch (err: any) {
+      setError(err.response?.data?.error || err.message || 'Failed to save Meta Embedded configuration');
+    } finally {
+      setSavingQuickConfig(false);
+    }
+  };
+
+  // Manual Form Submission
+  const handleManualSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phoneId.trim() || !token.trim()) {
       setError('Phone Number ID and Permanent Access Token are required.');
@@ -68,7 +248,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   };
 
   const handleDisconnect = async () => {
-    if (!window.confirm('Are you sure you want to disconnect Meta Cloud API?')) return;
+    if (!window.confirm('Are you sure you want to disconnect Meta Cloud API? Messaging will be paused until reconnected.')) return;
     try {
       await api.post('/meta/disconnect');
       await fetchConfig();
@@ -92,7 +272,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   return (
     <div className="card">
       {isConnected ? (
-        /* CONNECTED STATE - SLEEK ENTERPRISE BAR */
+        /* ─── CONNECTED STATE: SLEEK ENTERPRISE STATUS BAR ─────────────────── */
         <div style={{
           background: 'linear-gradient(135deg, rgba(5,150,105,0.06) 0%, rgba(16,185,129,0.02) 100%)',
           border: '1.5px solid #a7f3d0',
@@ -147,28 +327,90 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
           </button>
         </div>
       ) : (
-        /* DISCONNECTED STATE */
+        /* ─── DISCONNECTED STATE: MODERN 1-CLICK POPUP OR MANUAL KEYS ───────── */
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-            <div style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: 'var(--accent-blue-light)',
-              color: 'var(--accent-blue)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <ShieldCheck size={20} />
+          {/* Header */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                background: 'linear-gradient(135deg, #1877f2 0%, #0c63e4 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 10px rgba(24, 119, 242, 0.25)'
+              }}>
+                <ShieldCheck size={22} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
+                  Connect WhatsApp Business Cloud API
+                </h3>
+                <p style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                  Official Meta Direct Route &bull; High-speed delivery &bull; Zero ban risk
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a' }}>
-                Connect Meta WhatsApp Cloud API
-              </h3>
-              <p style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                Direct official API connection &bull; Zero ban risk
-              </p>
+
+            {/* Mode Switcher Tabs */}
+            <div style={{
+              display: 'inline-flex',
+              background: '#f1f5f9',
+              borderRadius: 10,
+              padding: 3,
+              gap: 4
+            }}>
+              <button
+                type="button"
+                onClick={() => setConnectTab('embedded')}
+                style={{
+                  border: 'none',
+                  background: connectTab === 'embedded' ? '#ffffff' : 'transparent',
+                  color: connectTab === 'embedded' ? '#0f172a' : '#64748b',
+                  fontWeight: connectTab === 'embedded' ? 700 : 500,
+                  fontSize: '0.76rem',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  boxShadow: connectTab === 'embedded' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <Zap size={13} style={{ color: connectTab === 'embedded' ? '#1877f2' : 'inherit' }} />
+                <span>1-Click Meta Login</span>
+                <span style={{ fontSize: '0.65rem', background: '#e0f2fe', color: '#0369a1', padding: '1px 5px', borderRadius: 6, fontWeight: 700 }}>
+                  Recommended
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConnectTab('manual')}
+                style={{
+                  border: 'none',
+                  background: connectTab === 'manual' ? '#ffffff' : 'transparent',
+                  color: connectTab === 'manual' ? '#0f172a' : '#64748b',
+                  fontWeight: connectTab === 'manual' ? 700 : 500,
+                  fontSize: '0.76rem',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  boxShadow: connectTab === 'manual' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <Key size={13} style={{ color: connectTab === 'manual' ? '#059669' : 'inherit' }} />
+                <span>Manual API Keys</span>
+              </button>
             </div>
           </div>
 
@@ -176,125 +418,336 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
             <div style={{
               background: 'var(--accent-red-light)',
               border: '1px solid var(--accent-red-border)',
-              borderRadius: 8,
-              padding: '8px 12px',
+              borderRadius: 10,
+              padding: '10px 14px',
               color: 'var(--accent-red)',
-              fontSize: '0.78rem',
-              marginBottom: 12
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 16
             }}>
-              {error}
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{error}</span>
             </div>
           )}
 
-          <form onSubmit={handleSave}>
-            <div className="form-group">
-              <label className="form-label">Phone Number ID *</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="e.g. 102938475610293"
-                value={phoneId}
-                onChange={(e) => setPhoneId(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">System User Permanent Access Token *</label>
-              <input
-                type="password"
-                className="form-control"
-                placeholder="EAAG... (Meta System User Token)"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">WhatsApp Business Account ID (WABA ID)</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="e.g. 987654321098765 (Required for live templates)"
-                value={wabaId}
-                onChange={(e) => setWabaId(e.target.value)}
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Display Phone Number (Optional)</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="e.g. +91 98765 43210"
-                value={senderNumber}
-                onChange={(e) => setSenderNumber(e.target.value)}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-blue"
-              style={{ width: '100%', padding: '10px', fontSize: '0.84rem' }}
-              disabled={saving}
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={16} className="wa-spin" />
-                  <span>Verifying with Meta Graph API...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles size={16} />
-                  <span>Verify & Connect Official API</span>
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Guide Helper */}
-          <div style={{ marginTop: 12, textAlign: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setShowGuide(!showGuide)}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--accent-blue)',
-                fontSize: '0.74rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4
-              }}
-            >
-              <HelpCircle size={12} />
-              <span>{showGuide ? 'Hide Meta Setup Guide' : 'Where do I get these credentials?'}</span>
-            </button>
-
-            {showGuide && (
+          {/* ═══════════════════════════════════════════════════════════════════ */}
+          {/* TAB 1: 1-CLICK EMBEDDED SIGNUP (POPUP FLOW)                         */}
+          {/* ═══════════════════════════════════════════════════════════════════ */}
+          {connectTab === 'embedded' && (
+            <div style={{
+              background: 'linear-gradient(135deg, rgba(24,119,242,0.03) 0%, rgba(59,130,246,0.01) 100%)',
+              border: '1px solid #dbeafe',
+              borderRadius: 14,
+              padding: '24px 20px',
+              textAlign: 'center'
+            }}>
               <div style={{
-                marginTop: 8,
-                padding: 10,
-                background: '#f8fafc',
-                border: '1px dashed #cbd5e1',
-                borderRadius: 8,
-                textAlign: 'left',
-                fontSize: '0.74rem',
-                color: '#475569',
-                lineHeight: 1.5
+                width: 52,
+                height: 52,
+                borderRadius: 16,
+                background: '#1877f2',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 12px',
+                boxShadow: '0 8px 16px -2px rgba(24,119,242,0.35)'
               }}>
-                1. Go to <a href="https://developers.facebook.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-blue)' }}>developers.facebook.com</a> &gt; Your App.<br />
-                2. Open WhatsApp &gt; <strong>API Setup</strong>.<br />
-                3. Copy your <strong>Phone Number ID</strong> and <strong>WhatsApp Business Account ID</strong>.<br />
-                4. In Meta Business Settings &gt; System Users &gt; Generate a <strong>Permanent Token</strong> with <code>whatsapp_business_messaging</code> permission.
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                </svg>
               </div>
-            )}
-          </div>
+
+              <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginBottom: 4 }}>
+                Connect with Facebook &amp; WhatsApp in 2 Minutes
+              </h4>
+              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 520, margin: '0 auto 20px', lineHeight: 1.5 }}>
+                Click below to launch official Meta popup dialog. Login to your Facebook account, select your business, verify OTP on your phone, and your account connects instantly without manual copy-pasting.
+              </p>
+
+              {/* Steps pills */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'center',
+                gap: 16,
+                flexWrap: 'wrap',
+                marginBottom: 24,
+                fontSize: '0.74rem',
+                color: '#475569'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>1</span>
+                  <span>Login with Facebook</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>2</span>
+                  <span>Select Business Profile</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>3</span>
+                  <span>Verify Phone OTP &bull; Done</span>
+                </div>
+              </div>
+
+              {/* Launch Button */}
+              <button
+                type="button"
+                onClick={handleLaunchEmbeddedSignup}
+                disabled={connectingEmbedded}
+                style={{
+                  background: 'linear-gradient(135deg, #1877f2 0%, #0d6efd 100%)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: 12,
+                  padding: '12px 28px',
+                  fontSize: '0.92rem',
+                  fontWeight: 700,
+                  cursor: connectingEmbedded ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  boxShadow: '0 8px 18px -4px rgba(24, 119, 242, 0.45)',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {connectingEmbedded ? (
+                  <>
+                    <Loader2 size={18} className="wa-spin" />
+                    <span>Connecting with Meta Dialog...</span>
+                  </>
+                ) : (
+                  <>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                    </svg>
+                    <span>Connect WhatsApp with Facebook</span>
+                  </>
+                )}
+              </button>
+
+              {/* Embedded Setup Notice / Quick Toggle */}
+              <div style={{ marginTop: 18 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowEmbeddedSetup(!showEmbeddedSetup)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#64748b',
+                    fontSize: '0.74rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5
+                  }}
+                >
+                  <Settings size={12} />
+                  <span>
+                    {embeddedConfig?.configured
+                      ? 'Meta App Configured (Click to adjust App ID / Config ID)'
+                      : 'Developer Note: Configure Meta App ID & Config ID'}
+                  </span>
+                  {showEmbeddedSetup ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                </button>
+
+                {showEmbeddedSetup && (
+                  <form
+                    onSubmit={handleSaveQuickSetup}
+                    style={{
+                      marginTop: 14,
+                      padding: 16,
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 12,
+                      textAlign: 'left',
+                      maxWidth: 480,
+                      margin: '14px auto 0'
+                    }}
+                  >
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 2 }}>
+                      Configure Meta Embedded App Credentials
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b', marginBottom: 12 }}>
+                      Create an App on <a href="https://developers.facebook.com" target="_blank" rel="noreferrer" style={{ color: '#1877f2', fontWeight: 600 }}>developers.facebook.com</a> with WhatsApp &gt; Embedded Signup.
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 10 }}>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Meta App ID *</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. 1448423793836876"
+                        value={quickAppId}
+                        onChange={(e) => setQuickAppId(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 10 }}>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>Meta App Secret (Server-side exchange) *</label>
+                      <input
+                        type="password"
+                        className="form-control"
+                        placeholder="e.g. 8f9b4c2..."
+                        value={quickAppSecret}
+                        onChange={(e) => setQuickAppSecret(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 14 }}>
+                      <label className="form-label" style={{ fontSize: '0.72rem' }}>WhatsApp Embedded Config ID *</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="From App Dashboard > WhatsApp > Embedded Signup"
+                        value={quickConfigId}
+                        onChange={(e) => setQuickConfigId(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingQuickConfig}
+                      className="btn btn-blue"
+                      style={{ width: '100%', padding: 8, fontSize: '0.78rem' }}
+                    >
+                      {savingQuickConfig ? 'Saving Configuration...' : 'Save Meta App Setup'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ═══════════════════════════════════════════════════════════════════ */}
+          {/* TAB 2: MANUAL API CREDENTIALS (ADVANCED / SELF-HOSTED)              */}
+          {/* ═══════════════════════════════════════════════════════════════════ */}
+          {connectTab === 'manual' && (
+            <form onSubmit={handleManualSave}>
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 10,
+                padding: '10px 14px',
+                fontSize: '0.74rem',
+                color: '#64748b',
+                marginBottom: 14
+              }}>
+                Use this manual method if you already have a System User Permanent Token and Phone Number ID from developers.facebook.com.
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Phone Number ID *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. 1268252059715974"
+                  value={phoneId}
+                  onChange={(e) => setPhoneId(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">System User Permanent Access Token *</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  placeholder="EAAG... (Meta System User Token)"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">WhatsApp Business Account ID (WABA ID)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. 1448423793836876"
+                  value={wabaId}
+                  onChange={(e) => setWabaId(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Display Phone Number (Optional)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. +91 72483 49941"
+                  value={senderNumber}
+                  onChange={(e) => setSenderNumber(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-blue"
+                style={{ width: '100%', padding: '10px', fontSize: '0.84rem' }}
+                disabled={saving}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 size={16} className="wa-spin" />
+                    <span>Verifying with Meta Graph API...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={16} />
+                    <span>Verify &amp; Connect Official API</span>
+                  </>
+                )}
+              </button>
+
+              {/* Guide Helper */}
+              <div style={{ marginTop: 12, textAlign: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowGuide(!showGuide)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--accent-blue)',
+                    fontSize: '0.74rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4
+                  }}
+                >
+                  <HelpCircle size={12} />
+                  <span>{showGuide ? 'Hide Meta Setup Guide' : 'Where do I get these credentials?'}</span>
+                </button>
+
+                {showGuide && (
+                  <div style={{
+                    marginTop: 8,
+                    padding: 10,
+                    background: '#f8fafc',
+                    border: '1px dashed #cbd5e1',
+                    borderRadius: 8,
+                    textAlign: 'left',
+                    fontSize: '0.74rem',
+                    color: '#475569',
+                    lineHeight: 1.5
+                  }}>
+                    1. Go to <a href="https://developers.facebook.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-blue)' }}>developers.facebook.com</a> &gt; Your App.<br />
+                    2. Open WhatsApp &gt; <strong>API Setup</strong>.<br />
+                    3. Copy your <strong>Phone Number ID</strong> and <strong>WhatsApp Business Account ID</strong>.<br />
+                    4. In Meta Business Settings &gt; System Users &gt; Generate a <strong>Permanent Token</strong> with <code>whatsapp_business_messaging</code> permission.
+                  </div>
+                )}
+              </div>
+            </form>
+          )}
         </div>
       )}
     </div>
   );
 };
-

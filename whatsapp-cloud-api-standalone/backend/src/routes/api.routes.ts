@@ -16,6 +16,8 @@ import {
   getConfig,
   saveConfig,
   disconnectConfig,
+  getEmbeddedConfig,
+  embeddedExchange,
   getTemplates,
   createTemplate,
   deleteTemplate,
@@ -67,6 +69,8 @@ router.get('/auth/profile', requireAuth, getProfile);
 router.get('/meta/config', requireAuth, getConfig);
 router.post('/meta/config', requireAuth, saveConfig);
 router.post('/meta/disconnect', requireAuth, disconnectConfig);
+router.get('/meta/embedded-config', requireAuth, getEmbeddedConfig);
+router.post('/meta/embedded-exchange', requireAuth, embeddedExchange);
 router.get('/meta/templates', requireAuth, getTemplates);
 router.post('/meta/templates', requireAuth, createTemplate);
 router.delete('/meta/templates/:name', requireAuth, deleteTemplate);

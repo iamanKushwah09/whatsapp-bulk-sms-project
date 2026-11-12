@@ -1,9 +1,11 @@
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { getDbPool, isFallback, memoryDb } from '../db/connection';
+import { configManager } from '../config/configManager';
 import {
   getMetaConfig,
   verifyMetaCredentials,
+  exchangeEmbeddedSignupCode,
   fetchMetaTemplates,
   createMetaTemplate,
   deleteMetaTemplate,
@@ -123,6 +125,107 @@ export async function saveConfig(req: AuthenticatedRequest, res: Response) {
   } catch (error: any) {
     console.error('saveConfig error:', error);
     return res.status(500).json({ error: error.message || 'Failed to save Meta configuration' });
+  }
+}
+
+/**
+ * Get Public Parameters needed for Meta 1-Click Embedded Signup Popup
+ */
+export async function getEmbeddedConfig(req: AuthenticatedRequest, res: Response) {
+  try {
+    const cfg = configManager.getConfig();
+    const appId = (cfg.META_APP_ID || process.env.META_APP_ID || '').trim();
+    const configId = (cfg.META_CONFIG_ID || process.env.META_CONFIG_ID || '').trim();
+    const version = (cfg.WA_BUSINESS_VERSION || 'v20.0').trim();
+
+    return res.json({
+      configured: Boolean(appId && configId),
+      app_id: appId,
+      config_id: configId,
+      version
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to get embedded config' });
+  }
+}
+
+/**
+ * Exchange 1-Click Embedded Signup Code & Auto-Connect Account
+ */
+export async function embeddedExchange(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { code, waba_id, phone_number_id } = req.body;
+
+    if (!code) {
+      return res.status(400).json({ error: 'OAuth authorization code from Meta Embedded Signup is required' });
+    }
+
+    console.log(`[MetaController] Exchanging Embedded Signup code for user ${user.id}...`);
+    const details = await exchangeEmbeddedSignupCode(code, waba_id, phone_number_id);
+
+    // Persist to DB
+    if (isFallback()) {
+      let existing = memoryDb.meta_configs.find(c => c.user_id === user.id);
+      if (!existing) {
+        existing = {
+          id: memoryDb.meta_configs.length + 1,
+          user_id: user.id,
+          phone_number_id: details.phone_number_id,
+          access_token: details.access_token,
+          waba_id: details.waba_id,
+          sender_number: details.sender_number,
+          verified_name: details.verified_name,
+          status: 'connected',
+          updated_at: new Date().toISOString()
+        };
+        memoryDb.meta_configs.push(existing);
+      } else {
+        existing.phone_number_id = details.phone_number_id;
+        existing.access_token = details.access_token;
+        existing.waba_id = details.waba_id;
+        existing.sender_number = details.sender_number;
+        existing.verified_name = details.verified_name;
+        existing.status = 'connected';
+      }
+    } else {
+      const pool = await getDbPool();
+      if (pool) {
+        const [existing]: any = await pool.query('SELECT id FROM meta_configs WHERE user_id = ?', [user.id]);
+        if (existing.length > 0) {
+          await pool.query(
+            `UPDATE meta_configs 
+             SET phone_number_id = ?, access_token = ?, waba_id = ?, sender_number = ?, verified_name = ?, status = 'connected'
+             WHERE user_id = ?`,
+            [details.phone_number_id, details.access_token, details.waba_id, details.sender_number, details.verified_name, user.id]
+          );
+        } else {
+          await pool.query(
+            `INSERT INTO meta_configs (user_id, phone_number_id, access_token, waba_id, sender_number, verified_name, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'connected')`,
+            [user.id, details.phone_number_id, details.access_token, details.waba_id, details.sender_number, details.verified_name]
+          );
+        }
+      }
+    }
+
+    console.log(`[MetaController] User ${user.id} successfully connected via Meta Embedded Signup: Phone ID ${details.phone_number_id}, WABA ${details.waba_id}`);
+
+    return res.json({
+      success: true,
+      message: 'WhatsApp Business successfully connected and verified via Meta Embedded Signup!',
+      details: {
+        verified_name: details.verified_name,
+        sender_number: details.sender_number,
+        phone_number_id: details.phone_number_id,
+        waba_id: details.waba_id
+      }
+    });
+  } catch (error: any) {
+    console.error('[MetaController] embeddedExchange error:', error.message);
+    return res.status(400).json({ error: error.message || 'Meta Embedded Signup connection failed' });
   }
 }
 

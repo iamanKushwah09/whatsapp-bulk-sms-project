@@ -23,6 +23,9 @@ export interface AppConfig {
   WA_BUSINESS_URL: string;
   WA_BUSINESS_VERSION: string;
   WEBHOOK_VERIFY_TOKEN: string;
+  META_APP_ID?: string;
+  META_APP_SECRET?: string;
+  META_CONFIG_ID?: string;
   DEFAULT_COUNTRY_CODE: string;
   AUTO_PREFIX_COUNTRY_CODE: boolean;
   MAX_FILE_SIZE_MB: number;
@@ -125,6 +128,9 @@ const DEFAULT_CONFIG: AppConfig = {
   WA_BUSINESS_URL: process.env.WA_BUSINESS_URL || 'https://graph.facebook.com',
   WA_BUSINESS_VERSION: process.env.WA_BUSINESS_VERSION || 'v20.0',
   WEBHOOK_VERIFY_TOKEN: process.env.WEBHOOK_VERIFY_TOKEN || 'wa_cloud_webhook_verify_token_2026',
+  META_APP_ID: process.env.META_APP_ID || '',
+  META_APP_SECRET: process.env.META_APP_SECRET || '',
+  META_CONFIG_ID: process.env.META_CONFIG_ID || '',
   DEFAULT_COUNTRY_CODE: '91',
   AUTO_PREFIX_COUNTRY_CODE: true,
   MAX_FILE_SIZE_MB: 50,

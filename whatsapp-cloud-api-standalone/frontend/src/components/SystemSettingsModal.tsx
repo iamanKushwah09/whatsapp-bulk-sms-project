@@ -42,6 +42,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
     WA_BUSINESS_URL: 'https://graph.facebook.com',
     WA_BUSINESS_VERSION: 'v20.0',
     WEBHOOK_VERIFY_TOKEN: 'wa_cloud_webhook_verify_token_2026',
+    META_APP_ID: '',
+    META_APP_SECRET: '',
+    META_CONFIG_ID: '',
     DEFAULT_COUNTRY_CODE: '91',
     AUTO_PREFIX_COUNTRY_CODE: true,
     MAX_FILE_SIZE_MB: 50,
@@ -521,6 +524,56 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
                           className="input-field"
                           value={formData.WEBHOOK_VERIFY_TOKEN}
                           onChange={(e) => setFormData({ ...formData, WEBHOOK_VERIFY_TOKEN: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 8, padding: 12, background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: 2 }}>
+                        Meta 1-Click Embedded Signup (Facebook Login for Business)
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: '#64748b', marginBottom: 12 }}>
+                        Enables your clients to connect WhatsApp in under 2 minutes without visiting developers.facebook.com.
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 10 }}>
+                        <div>
+                          <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 3 }}>
+                            Meta App ID
+                          </label>
+                          <input
+                            type="text"
+                            className="input-field"
+                            placeholder="e.g. 123456789012345"
+                            value={formData.META_APP_ID || ''}
+                            onChange={(e) => setFormData({ ...formData, META_APP_ID: e.target.value })}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 3 }}>
+                            Embedded Config ID
+                          </label>
+                          <input
+                            type="text"
+                            className="input-field"
+                            placeholder="From WhatsApp > Embedded Signup"
+                            value={formData.META_CONFIG_ID || ''}
+                            onChange={(e) => setFormData({ ...formData, META_CONFIG_ID: e.target.value })}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: 3 }}>
+                          Meta App Secret (Used securely server-side for OAuth token exchange)
+                        </label>
+                        <input
+                          type="password"
+                          className="input-field"
+                          placeholder="App Secret from App Dashboard > Basic Settings"
+                          value={formData.META_APP_SECRET || ''}
+                          onChange={(e) => setFormData({ ...formData, META_APP_SECRET: e.target.value })}
                         />
                       </div>
                     </div>
