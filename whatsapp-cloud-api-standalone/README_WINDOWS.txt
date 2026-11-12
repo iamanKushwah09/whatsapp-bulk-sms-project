@@ -29,7 +29,7 @@ Open "backend\.env" in Notepad:
 STEP 3: START APPLICATION (1-Click)
 ------------------------------------------------------------------------------
 Double-click: start.bat
-* This opens both Backend (Port 5000) and Frontend (Port 3000) in separate 
+* This opens both Backend (Port 7050) and Frontend (Port 3000) in separate 
   clean Windows command prompts.
 
 ------------------------------------------------------------------------------

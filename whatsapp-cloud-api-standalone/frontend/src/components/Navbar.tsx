@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, LogOut, MessageSquare, AlertTriangle, AlertOctagon, KeyRound, Loader2, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { ShieldCheck, RefreshCw, LogOut, MessageSquare, AlertTriangle, AlertOctagon, KeyRound, Loader2, CheckCircle2, AlertCircle, X, Settings } from 'lucide-react';
 import api from '../services/api';
+import { SystemSettingsModal } from './SystemSettingsModal';
 
 interface NavbarProps {
   user: any;
@@ -11,6 +12,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense, onLogout }) => {
   const [syncing, setSyncing] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
   // Change Password Modal State
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -204,6 +206,18 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             </div>
           </div>
 
+          {/* System Settings Button */}
+          <button
+            type="button"
+            onClick={() => setIsSettingsModalOpen(true)}
+            className="btn btn-secondary"
+            style={{ padding: '7px 12px', fontSize: '0.78rem', gap: 6 }}
+            title="System Runtime Configuration"
+          >
+            <Settings size={14} />
+            <span>Settings</span>
+          </button>
+
           {/* Change Password Button */}
           <button
             type="button"
@@ -391,6 +405,11 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
           </div>
         </div>
       )}
+      {/* System Settings Modal */}
+      <SystemSettingsModal
+        isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+      />
     </>
   );
 };

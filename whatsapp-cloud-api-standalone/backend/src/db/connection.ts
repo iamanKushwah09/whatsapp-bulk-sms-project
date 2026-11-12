@@ -1,12 +1,19 @@
+import Database from 'better-sqlite3';
 import mysql, { Pool } from 'mysql2/promise';
-import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
+import { configManager, getWritableAppDataDir } from '../config/configManager';
 
-dotenv.config();
+export interface IDbPool {
+  query(sql: string, params?: any[]): Promise<[any, any]>;
+  execute(sql: string, params?: any[]): Promise<[any, any]>;
+}
 
-let pool: Pool | null = null;
+let activePool: IDbPool | null = null;
+let sqliteInstance: Database.Database | null = null;
 let fallbackActive = false;
 
-// In-Memory Fallback Store if MySQL is not available yet
+// In-Memory Fallback Store if both SQLite and MySQL fail
 export const memoryDb = {
   system_license_cache: [] as any[],
   users: [] as any[],
@@ -17,57 +24,142 @@ export const memoryDb = {
   campaign_logs: [] as any[]
 };
 
-export async function getDbPool(): Promise<Pool | null> {
-  if (pool) return pool;
+/**
+ * SQLite Database Wrapper adapting better-sqlite3 to standard [rows, fields] promise format
+ */
+class SQLitePoolWrapper implements IDbPool {
+  private db: Database.Database;
 
-  const candidatePasswords = [
-    process.env.DB_PASSWORD || '',
-    '1234',
-    'root',
-    ''
-  ].filter((v, i, a) => a.indexOf(v) === i);
+  constructor(db: Database.Database) {
+    this.db = db;
+  }
 
-  for (const pass of candidatePasswords) {
+  public async query(sql: string, params?: any[]): Promise<[any, any]> {
+    return this.execute(sql, params);
+  }
+
+  public async execute(sql: string, params?: any[]): Promise<[any, any]> {
+    let cleanSql = sql.trim();
+    // Normalize MySQL NOW() to SQLite datetime('now')
+    cleanSql = cleanSql.replace(/\bNOW\(\)/gi, "datetime('now')");
+
+    const isSelect = /^SELECT|^PRAGMA|^SHOW/i.test(cleanSql);
+    const safeParams = (params || []).map((p) => (p === undefined ? null : p));
+
     try {
-      const config = {
-        host: process.env.DB_HOST || 'localhost',
-        port: Number(process.env.DB_PORT) || 3306,
-        user: process.env.DB_USER || 'root',
-        password: pass,
-        database: process.env.DB_NAME || 'wa_cloud_standalone',
-        waitForConnections: true,
-        connectionLimit: 10,
-        queueLimit: 0
-      };
-
-      // Ensure database exists
-      try {
-        const initConnection = await mysql.createConnection({
-          host: config.host,
-          port: config.port,
-          user: config.user,
-          password: config.password
-        });
-        await initConnection.query(`CREATE DATABASE IF NOT EXISTS \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-        await initConnection.end();
-      } catch (e: any) {}
-
-      const candidatePool = mysql.createPool(config);
-      const conn = await candidatePool.getConnection();
-      conn.release();
-
-      pool = candidatePool;
-      fallbackActive = false;
-      console.log(`[Database] Connected successfully to MySQL database: ${config.database} (user: ${config.user})`);
-      return pool;
+      const stmt = this.db.prepare(cleanSql);
+      if (isSelect) {
+        const rows = stmt.all(...safeParams);
+        return [rows, []];
+      } else {
+        const info = stmt.run(...safeParams);
+        const result = {
+          insertId: Number(info.lastInsertRowid),
+          affectedRows: info.changes
+        };
+        return [result, []];
+      }
     } catch (err: any) {
-      // Try next password
+      console.error(`[SQLite Error] Query failed: ${cleanSql} | Error: ${err.message}`);
+      throw err;
     }
   }
 
-  console.warn(`[Database] MySQL connection failed on all password attempts. Activating In-Memory Fallback Storage mode.`);
+  public getRawDb(): Database.Database {
+    return this.db;
+  }
+}
+
+/**
+ * Initializes and returns the active database connection pool (SQLite or MySQL)
+ */
+export async function getDbPool(): Promise<IDbPool | null> {
+  if (activePool) return activePool;
+
+  const currentConfig = configManager.getConfig();
+
+  // 1. Primary Engine: SQLite (Zero configuration, high performance, self-contained)
+  if (currentConfig.DB_ENGINE === 'sqlite') {
+    let dbPath = path.resolve(currentConfig.SQLITE_PATH);
+    try {
+      let dbDir = path.dirname(dbPath);
+      try {
+        if (!fs.existsSync(dbDir)) {
+          fs.mkdirSync(dbDir, { recursive: true });
+        }
+      } catch (permErr: any) {
+        console.warn(`[Database] Directory '${dbDir}' is not writable (${permErr.message}). Falling back to AppData directory.`);
+        const safeDir = getWritableAppDataDir();
+        dbPath = path.join(safeDir, 'wa_cloud.sqlite');
+      }
+
+      sqliteInstance = new Database(dbPath);
+      // Enable Write-Ahead Logging (WAL) for superior concurrency and crash-resilience
+      sqliteInstance.pragma('journal_mode = WAL');
+      sqliteInstance.pragma('synchronous = NORMAL');
+      sqliteInstance.pragma('foreign_keys = ON');
+
+      activePool = new SQLitePoolWrapper(sqliteInstance);
+      fallbackActive = false;
+      console.log(`[Database] SQLite operational at: ${dbPath}`);
+      return activePool;
+    } catch (err: any) {
+      console.error(`[Database] SQLite initialization failed at ${dbPath}:`, err.message);
+    }
+  }
+
+  // 2. Secondary Engine: MySQL (Optional enterprise choice)
+  if (currentConfig.DB_ENGINE === 'mysql') {
+    const candidatePasswords = [
+      currentConfig.DB_PASSWORD,
+      '1234',
+      'root',
+      ''
+    ].filter((v, i, a) => a.indexOf(v) === i);
+
+    for (const pass of candidatePasswords) {
+      try {
+        const mysqlConfig = {
+          host: currentConfig.DB_HOST,
+          port: currentConfig.DB_PORT,
+          user: currentConfig.DB_USER,
+          password: pass,
+          database: currentConfig.DB_NAME,
+          waitForConnections: true,
+          connectionLimit: 10,
+          queueLimit: 0
+        };
+
+        // Ensure database exists
+        try {
+          const initConnection = await mysql.createConnection({
+            host: mysqlConfig.host,
+            port: mysqlConfig.port,
+            user: mysqlConfig.user,
+            password: mysqlConfig.password
+          });
+          await initConnection.query(`CREATE DATABASE IF NOT EXISTS \`${mysqlConfig.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+          await initConnection.end();
+        } catch (e: any) {}
+
+        const candidatePool = mysql.createPool(mysqlConfig);
+        const conn = await candidatePool.getConnection();
+        conn.release();
+
+        activePool = candidatePool as any;
+        fallbackActive = false;
+        console.log(`[Database] Connected to MySQL database: ${mysqlConfig.database}`);
+        return activePool;
+      } catch (err: any) {
+        // Try next password
+      }
+    }
+  }
+
+  // 3. Fallback: In-Memory
+  console.warn(`[Database] Activating In-Memory Fallback Storage mode.`);
   fallbackActive = true;
-  pool = null;
+  activePool = null;
   return null;
 }
 
@@ -75,3 +167,6 @@ export function isFallback(): boolean {
   return fallbackActive;
 }
 
+export function getRawSqliteInstance(): Database.Database | null {
+  return sqliteInstance;
+}

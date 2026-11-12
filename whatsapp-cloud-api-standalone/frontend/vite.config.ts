@@ -8,10 +8,21 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:7050',
+        changeOrigin: true
+      },
+      '/business': {
+        target: 'http://localhost:7050',
+        changeOrigin: true
+      },
+      '/whatsappbusiness': {
+        target: 'http://localhost:7050',
+        changeOrigin: true
+      },
+      '/MessageRider': {
+        target: 'http://localhost:7050',
         changeOrigin: true
       }
     }
   }
 });
-

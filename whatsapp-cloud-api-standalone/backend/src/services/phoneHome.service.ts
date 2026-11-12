@@ -1,11 +1,12 @@
 import axios from 'axios';
 import dotenv from 'dotenv';
 import { getDbPool, isFallback, memoryDb } from '../db/connection';
+import { configManager } from '../config/configManager';
 
 dotenv.config();
 
-export const GRACE_PERIOD_DAYS = 5;
-export const GRACE_PERIOD_MS = GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000; // 5 days (120 hours)
+export const getGracePeriodDays = () => configManager.getConfig().OFFLINE_GRACE_DAYS || 5;
+export const getGracePeriodMs = () => getGracePeriodDays() * 24 * 60 * 60 * 1000;
 
 export interface LicenseStatusInfo {
   valid: boolean;
@@ -42,33 +43,65 @@ async function persistLicenseToDb(license: LicenseStatusInfo, licenseKey: string
     const pool = await getDbPool();
     if (!pool) return;
 
-    await pool.query(
-      `INSERT INTO system_license_cache 
-       (id, license_id, license_key, admin_email, admin_name, sms_quota_total, sms_quota_used, expires_at, status, last_successful_sync_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE
-         license_id = VALUES(license_id),
-         license_key = VALUES(license_key),
-         admin_email = VALUES(admin_email),
-         admin_name = VALUES(admin_name),
-         sms_quota_total = VALUES(sms_quota_total),
-         sms_quota_used = VALUES(sms_quota_used),
-         expires_at = VALUES(expires_at),
-         status = VALUES(status),
-         last_successful_sync_at = VALUES(last_successful_sync_at),
-         updated_at = CURRENT_TIMESTAMP`,
-      [
-        license.license_id,
-        licenseKey,
-        license.admin_email,
-        license.admin_name,
-        license.sms_quota_total,
-        license.sms_quota_used,
-        license.expires_at ? new Date(license.expires_at) : null,
-        license.status,
-        license.last_successful_sync_at ? new Date(license.last_successful_sync_at) : null
-      ]
-    );
+    const currentConfig = configManager.getConfig();
+
+    if (currentConfig.DB_ENGINE === 'sqlite') {
+      await pool.query(
+        `INSERT INTO system_license_cache 
+         (id, license_id, license_key, admin_email, admin_name, sms_quota_total, sms_quota_used, expires_at, status, last_successful_sync_at, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           license_id = excluded.license_id,
+           license_key = excluded.license_key,
+           admin_email = excluded.admin_email,
+           admin_name = excluded.admin_name,
+           sms_quota_total = excluded.sms_quota_total,
+           sms_quota_used = excluded.sms_quota_used,
+           expires_at = excluded.expires_at,
+           status = excluded.status,
+           last_successful_sync_at = excluded.last_successful_sync_at,
+           updated_at = datetime('now')`,
+        [
+          license.license_id,
+          licenseKey,
+          license.admin_email,
+          license.admin_name,
+          license.sms_quota_total,
+          license.sms_quota_used,
+          license.expires_at || null,
+          license.status,
+          license.last_successful_sync_at || null
+        ]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO system_license_cache 
+         (id, license_id, license_key, admin_email, admin_name, sms_quota_total, sms_quota_used, expires_at, status, last_successful_sync_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           license_id = VALUES(license_id),
+           license_key = VALUES(license_key),
+           admin_email = VALUES(admin_email),
+           admin_name = VALUES(admin_name),
+           sms_quota_total = VALUES(sms_quota_total),
+           sms_quota_used = VALUES(sms_quota_used),
+           expires_at = VALUES(expires_at),
+           status = VALUES(status),
+           last_successful_sync_at = VALUES(last_successful_sync_at),
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          license.license_id,
+          licenseKey,
+          license.admin_email,
+          license.admin_name,
+          license.sms_quota_total,
+          license.sms_quota_used,
+          license.expires_at ? new Date(license.expires_at) : null,
+          license.status,
+          license.last_successful_sync_at ? new Date(license.last_successful_sync_at) : null
+        ]
+      );
+    }
   } catch (err: any) {
     console.warn('[PhoneHome] Failed to persist license to local DB cache:', err.message);
   }
@@ -166,7 +199,7 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
     console.warn('[PhoneHome] Failed to count total SMS sent:', e.message);
   }
 
-  const serverUrl = process.env.SUPER_ADMIN_SERVER_URL || 'http://localhost:4001';
+  const serverUrl = configManager.getConfig().SUPER_ADMIN_SERVER_URL || 'https://whatsapp-bulk-sms-project-rt6m.vercel.app';
 
   try {
     console.log(`[PhoneHome] Pinging Super Admin (${serverUrl}) for license: ${targetLicenseId}...`);
@@ -194,7 +227,7 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
         last_synced_at: nowIso,
         last_successful_sync_at: nowIso,
         grace_period_active: false,
-        grace_hours_remaining: GRACE_PERIOD_DAYS * 24
+        grace_hours_remaining: getGracePeriodDays() * 24
       };
 
       console.log(`[PhoneHome] License verified successfully with Super Admin! Total Quota: ${activeLicense.sms_quota_total}, Used: ${activeLicense.sms_quota_used}`);
@@ -241,9 +274,9 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
       const lastSyncTime = new Date(activeLicense.last_successful_sync_at).getTime();
       const elapsedMs = Date.now() - lastSyncTime;
 
-      if (elapsedMs <= GRACE_PERIOD_MS) {
-        // Within 5 Days Grace Period -> Operations remain active!
-        const remainingMs = GRACE_PERIOD_MS - elapsedMs;
+      if (elapsedMs <= getGracePeriodMs()) {
+        // Within Configured Grace Period -> Operations remain active!
+        const remainingMs = getGracePeriodMs() - elapsedMs;
         const remainingHours = Math.max(0, Math.floor(remainingMs / (1000 * 60 * 60)));
         const remainingDays = (remainingHours / 24).toFixed(1);
 

@@ -542,6 +542,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ license, onLoggedIn, onGoT
             <span>Activate with Enterprise License Key &rarr;</span>
           </button>
         </div>
+
+        {/* Footer */}
+        <div style={{
+          marginTop: 20,
+          paddingTop: 12,
+          textAlign: 'center',
+          fontSize: '0.75rem',
+          color: '#94a3b8'
+        }}>
+          © {new Date().getFullYear()} <strong style={{ color: '#64748b' }}>Logic First Technologies</strong>. All rights reserved.
+        </div>
       </div>
     </div>
   );

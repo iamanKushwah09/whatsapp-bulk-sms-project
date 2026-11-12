@@ -7,7 +7,8 @@ import { TemplateCampaignStudio } from './components/TemplateCampaignStudio';
 import { ContactsManager } from './components/ContactsManager';
 import { CampaignHistory } from './components/CampaignHistory';
 import { TemplateManager } from './components/TemplateManager';
-import { Sparkles, Users, History, Loader2, Layers } from 'lucide-react';
+import { ErpIntegrationView } from './components/ErpIntegrationView';
+import { Sparkles, Users, History, Loader2, Layers, Laptop } from 'lucide-react';
 import api from './services/api';
 
 export const App: React.FC = () => {
@@ -24,7 +25,7 @@ export const App: React.FC = () => {
   const [license, setLicense] = useState<any>(null);
 
   // Navigation Tab
-  const [activeTab, setActiveTab] = useState<'campaign' | 'templates' | 'contacts' | 'history'>('campaign');
+  const [activeTab, setActiveTab] = useState<'campaign' | 'templates' | 'contacts' | 'history' | 'erp'>('erp');
 
   const checkStatus = async () => {
     try {
@@ -134,13 +135,23 @@ export const App: React.FC = () => {
       />
 
       <main className="main-content">
-        {/* Top: Meta Cloud API Connection Card */}
-        <div style={{ marginBottom: 20 }}>
-          <MetaConfigCard onStatusChanged={checkStatus} />
-        </div>
+        {/* Navigation Tabs at the very top of content */}
+        <div className="tabs-nav" style={{ marginBottom: 16 }}>
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'erp' ? 'active' : ''}`}
+            onClick={() => setActiveTab('erp')}
+            style={{
+              background: activeTab === 'erp' ? 'rgba(37, 99, 235, 0.1)' : undefined,
+              color: activeTab === 'erp' ? '#2563eb' : undefined,
+              borderColor: activeTab === 'erp' ? '#2563eb' : undefined,
+              fontWeight: 700
+            }}
+          >
+            <Laptop size={16} />
+            <span>API Connect</span>
+          </button>
 
-        {/* Navigation Tabs */}
-        <div className="tabs-nav">
           <button
             type="button"
             className={`tab-btn ${activeTab === 'campaign' ? 'active' : ''}`}
@@ -179,11 +190,18 @@ export const App: React.FC = () => {
         </div>
 
         {/* Tab Content */}
+        {activeTab === 'erp' && (
+          <ErpIntegrationView user={user} license={license} />
+        )}
+
         {activeTab === 'campaign' && (
-          <TemplateCampaignStudio
-            onCampaignComplete={checkStatus}
-            onGoToTemplatesManager={() => setActiveTab('templates')}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <MetaConfigCard onStatusChanged={checkStatus} />
+            <TemplateCampaignStudio
+              onCampaignComplete={checkStatus}
+              onGoToTemplatesManager={() => setActiveTab('templates')}
+            />
+          </div>
         )}
 
         {activeTab === 'templates' && (
@@ -198,7 +216,31 @@ export const App: React.FC = () => {
           <CampaignHistory />
         )}
       </main>
+
+      <footer style={{
+        marginTop: 32,
+        padding: '20px 20px 28px',
+        textAlign: 'center',
+        borderTop: '1px solid #e2e8f0',
+        background: '#ffffff',
+        color: '#64748b',
+        fontSize: '0.82rem',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 6
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: '#1e293b' }}>
+          <span>WhatsApp Business Cloud API & ERP Station</span>
+          <span style={{ color: '#cbd5e1' }}>•</span>
+          <span style={{ color: '#16a34a', fontSize: '0.75rem', background: '#dcfce7', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>
+            v1.0 Production
+          </span>
+        </div>
+        <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+          © {new Date().getFullYear()} <strong style={{ color: '#0f172a' }}>Logic First Technologies</strong>. All rights reserved.
+        </div>
+      </footer>
     </div>
   );
 };
-

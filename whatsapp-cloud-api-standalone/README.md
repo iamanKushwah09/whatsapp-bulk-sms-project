@@ -115,7 +115,7 @@ npm run dev
 npm run build
 npm start
 ```
-The backend starts at `http://localhost:5000`. Database tables and indexes are generated automatically on first boot.
+The backend starts at `http://localhost:7050`. Database tables and indexes are generated automatically on first boot.
 
 ### 3. Frontend Installation & Startup:
 ```bash
@@ -149,7 +149,7 @@ Open `http://localhost:3000` in your web browser.
    ```
 
 3. **Serve Frontend:**
-   - **Using Nginx (Linux VPS):** Point Nginx `root` to `whatsapp-cloud-api-standalone/frontend/dist` and proxy `/api/` requests to `http://127.0.0.1:5000/api/`.
+   - **Using Nginx (Linux VPS):** Point Nginx `root` to `whatsapp-cloud-api-standalone/frontend/dist` and proxy `/api/` requests to `http://127.0.0.1:7050/api/`.
    - **Using IIS (Windows Server):** Point IIS Web Site to `frontend/dist` with URL Rewrite configured for SPA routing and reverse proxy for `/api`.
    - **Using Node `serve`:**
      ```bash

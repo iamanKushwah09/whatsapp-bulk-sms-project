@@ -4,6 +4,7 @@ color 0A
 
 echo ==============================================================================
 echo   Installing Dependencies for WhatsApp Cloud API Standalone Platform
+echo   Developed by Logic First Technologies
 echo ==============================================================================
 echo.
 
@@ -29,14 +30,18 @@ cd ..
 echo.
 echo [3/3] Installing Frontend Dependencies...
 cd frontend
+if not exist .env (
+    echo Creating frontend .env file from .env.example...
+    copy .env.example .env >nul
+)
 call npm install
 cd ..
 
 echo.
 echo ==============================================================================
 echo   Installation Completed Successfully!
-echo   To build for production, run: build.bat
-echo   To start in development mode, run: start.bat
+echo   To start production dashboard, run: start.bat
+echo   To start in development mode, run:  start-dev.bat
+echo   To rebuild from source, run:        build.bat
 echo ==============================================================================
 pause
-

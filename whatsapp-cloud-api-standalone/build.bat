@@ -4,6 +4,7 @@ color 0B
 
 echo ==============================================================================
 echo   Building WhatsApp Cloud API Standalone Platform for Production
+echo   Developed by Logic First Technologies
 echo ==============================================================================
 echo.
 
@@ -33,7 +34,6 @@ cd ..
 echo.
 echo ==============================================================================
 echo   Production Build Completed Successfully!
-echo   Run 'start.bat' or 'npm run start:pm2' to launch on Windows Server.
+echo   Run 'start.bat' to launch the Standalone Station (Port 7050).
 echo ==============================================================================
 pause
-

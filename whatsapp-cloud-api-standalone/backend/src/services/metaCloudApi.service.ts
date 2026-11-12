@@ -1,11 +1,13 @@
 import axios from 'axios';
 import dotenv from 'dotenv';
 import { getDbPool, isFallback, memoryDb } from '../db/connection';
+import { configManager } from '../config/configManager';
 
 dotenv.config();
 
-const META_GRAPH_URL = process.env.WA_BUSINESS_URL || 'https://graph.facebook.com';
-const META_GRAPH_VERSION = process.env.WA_BUSINESS_VERSION || 'v20.0';
+const getGraphUrl = () => `${configManager.getConfig().WA_BUSINESS_URL || 'https://graph.facebook.com'}/${configManager.getConfig().WA_BUSINESS_VERSION || 'v20.0'}`;
+const META_GRAPH_URL = configManager.getConfig().WA_BUSINESS_URL || 'https://graph.facebook.com';
+const META_GRAPH_VERSION = configManager.getConfig().WA_BUSINESS_VERSION || 'v20.0';
 
 export interface MetaConfig {
   id?: number;
@@ -19,12 +21,14 @@ export interface MetaConfig {
 }
 
 /**
- * Format phone number to clean digits with country code (defaults to India 91 if 10-digit)
+ * Format phone number to clean digits with configurable country code
  */
 export function formatRecipientNumber(to: string): string {
   let clean = String(to || '').replace(/[^\d]/g, '');
-  if (clean.length === 10 && !clean.startsWith('91')) {
-    clean = '91' + clean;
+  const cfg = configManager.getConfig();
+  const defaultCode = (cfg.DEFAULT_COUNTRY_CODE || '91').replace('+', '').trim();
+  if (cfg.AUTO_PREFIX_COUNTRY_CODE && clean.length === 10 && !clean.startsWith(defaultCode)) {
+    clean = defaultCode + clean;
   }
   return clean;
 }
@@ -71,7 +75,7 @@ export async function verifyMetaCredentials(phoneNumberId: string, accessToken: 
   error?: string;
 }> {
   try {
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}`;
+    const url = `${getGraphUrl()}/${phoneNumberId}`;
     const res = await axios.get(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 10000
@@ -104,7 +108,7 @@ export async function sendTextMessage(
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const cleanTo = formatRecipientNumber(to);
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+    const url = `${getGraphUrl()}/${phoneNumberId}/messages`;
 
     const payload = {
       messaging_product: 'whatsapp',
@@ -146,7 +150,7 @@ export async function sendTemplateMessage(
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const cleanTo = formatRecipientNumber(to);
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+    const url = `${getGraphUrl()}/${phoneNumberId}/messages`;
 
     const payload: any = {
       messaging_product: 'whatsapp',
@@ -210,7 +214,7 @@ export async function uploadMediaToMeta(
       contentType: mimeType || 'application/pdf'
     });
 
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/media`;
+    const url = `${getGraphUrl()}/${phoneNumberId}/media`;
     const res = await axios.post(url, form, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -243,7 +247,7 @@ export async function sendMediaMessage(
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   try {
     const cleanTo = formatRecipientNumber(to);
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${phoneNumberId}/messages`;
+    const url = `${getGraphUrl()}/${phoneNumberId}/messages`;
 
     const mediaObj: any = {};
     if (mediaUrlOrId.startsWith('http://') || mediaUrlOrId.startsWith('https://')) {
@@ -287,7 +291,7 @@ export async function fetchMetaTemplates(
   statusFilter?: 'all' | 'approved'
 ): Promise<{ templates: any[]; error?: string }> {
   try {
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?limit=100`;
+    const url = `${getGraphUrl()}/${wabaId}/message_templates?limit=100`;
     const res = await axios.get(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 15000
@@ -315,7 +319,7 @@ export async function getSampleMediaHeaderHandle(
   customMimeType?: string
 ): Promise<string> {
   // 1. Fetch App ID linked to this Access Token
-  const appRes = await axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/app`, {
+  const appRes = await axios.get(`${getGraphUrl()}/app`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     timeout: 12000
   });
@@ -355,7 +359,7 @@ export async function getSampleMediaHeaderHandle(
   }
 
   // 3. Initiate Upload Session on Meta Graph API
-  const sessionUrl = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mimeType)}&access_token=${accessToken}`;
+  const sessionUrl = `${getGraphUrl()}/${appId}/uploads?file_length=${buffer.length}&file_type=${encodeURIComponent(mimeType)}&access_token=${accessToken}`;
   const sessionRes = await axios.post(sessionUrl, null, { timeout: 15000 });
   const sessionId = sessionRes.data?.id;
 
@@ -364,7 +368,7 @@ export async function getSampleMediaHeaderHandle(
   }
 
   // 4. Upload File Buffer to Session
-  const uploadRes = await axios.post(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/${sessionId}`, buffer, {
+  const uploadRes = await axios.post(`${getGraphUrl()}/${sessionId}`, buffer, {
     headers: {
       Authorization: `OAuth ${accessToken}`,
       file_offset: 0,
@@ -395,7 +399,7 @@ export async function createMetaTemplate(
   }
 ): Promise<{ success: boolean; id?: string; status?: string; error?: string }> {
   try {
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates`;
+    const url = `${getGraphUrl()}/${wabaId}/message_templates`;
     const res = await axios.post(url, templateData, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -426,7 +430,7 @@ export async function deleteMetaTemplate(
   templateId?: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    let url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+    let url = `${getGraphUrl()}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
     if (templateId) {
       url += `&hsm_id=${encodeURIComponent(templateId)}`;
     }
@@ -447,8 +451,8 @@ export async function deleteMetaTemplate(
       try {
         console.log('[MetaCloudApi] Auto-assigning WABA MANAGE permission to System User...');
         const [debugRes, wabaRes] = await Promise.all([
-          axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/debug_token?input_token=${accessToken}&access_token=${accessToken}`),
-          axios.get(`${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}?fields=owner_business_info`, {
+          axios.get(`${getGraphUrl()}/debug_token?input_token=${accessToken}&access_token=${accessToken}`),
+          axios.get(`${getGraphUrl()}/${wabaId}?fields=owner_business_info`, {
             headers: { Authorization: `Bearer ${accessToken}` }
           })
         ]);
@@ -457,13 +461,13 @@ export async function deleteMetaTemplate(
 
         if (systemUserId && businessId) {
           await axios.post(
-            `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/assigned_users?business=${businessId}`,
+            `${getGraphUrl()}/${wabaId}/assigned_users?business=${businessId}`,
             { user: systemUserId, tasks: ['MANAGE'] },
             { headers: { Authorization: `Bearer ${accessToken}` } }
           );
 
           // Retry deletion
-          let retryUrl = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
+          let retryUrl = `${getGraphUrl()}/${wabaId}/message_templates?name=${encodeURIComponent(templateName)}`;
           if (templateId) retryUrl += `&hsm_id=${encodeURIComponent(templateId)}`;
           const retryRes = await axios.delete(retryUrl, {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -495,7 +499,7 @@ export async function checkMarketingMessagesEligibility(
   reason?: string;
 }> {
   try {
-    const url = `${META_GRAPH_URL}/${META_GRAPH_VERSION}/${wabaId}?fields=marketing_messages_onboarding_status,eligible_for_marketing_messages`;
+    const url = `${getGraphUrl()}/${wabaId}?fields=marketing_messages_onboarding_status,eligible_for_marketing_messages`;
     const res = await axios.get(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 10000

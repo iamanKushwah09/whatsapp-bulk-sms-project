@@ -1,11 +1,112 @@
-import { getDbPool } from './connection';
+import { getDbPool, getRawSqliteInstance } from './connection';
+import { configManager } from '../config/configManager';
 
 export async function initDatabaseSchema() {
   const pool = await getDbPool();
   if (!pool) return;
 
+  const currentConfig = configManager.getConfig();
+
   try {
-    // 1. System License Cache Table (Persistent offline license state)
+    if (currentConfig.DB_ENGINE === 'sqlite') {
+      const rawDb = getRawSqliteInstance();
+      if (rawDb) {
+        rawDb.exec(`
+          CREATE TABLE IF NOT EXISTS system_license_cache (
+            id INTEGER PRIMARY KEY DEFAULT 1,
+            license_id TEXT NOT NULL,
+            license_key TEXT NOT NULL,
+            admin_email TEXT,
+            admin_name TEXT,
+            sms_quota_total INTEGER DEFAULT 0,
+            sms_quota_used INTEGER DEFAULT 0,
+            expires_at TEXT,
+            status TEXT DEFAULT 'unverified',
+            last_successful_sync_at TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            status TEXT DEFAULT 'active',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS meta_configs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            phone_number_id TEXT NOT NULL,
+            access_token TEXT NOT NULL,
+            waba_id TEXT,
+            sender_number TEXT,
+            verified_name TEXT,
+            status TEXT DEFAULT 'disconnected',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS contact_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS contacts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            group_id INTEGER,
+            name TEXT,
+            phone_number TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS campaigns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            message_type TEXT DEFAULT 'text',
+            template_name TEXT,
+            total_recipients INTEGER DEFAULT 0,
+            sent_count INTEGER DEFAULT 0,
+            failed_count INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'completed',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS campaign_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            campaign_id INTEGER NOT NULL,
+            recipient_phone TEXT NOT NULL,
+            message_status TEXT DEFAULT 'sent',
+            meta_message_id TEXT,
+            error_message TEXT,
+            sent_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE TABLE IF NOT EXISTS password_reset_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL,
+            otp_hash TEXT NOT NULL,
+            attempts INTEGER DEFAULT 0,
+            expires_at TEXT NOT NULL,
+            is_used INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
+          CREATE INDEX IF NOT EXISTS idx_contacts_user_group ON contacts (user_id, group_id);
+          CREATE INDEX IF NOT EXISTS idx_campaigns_user ON campaigns (user_id);
+          CREATE INDEX IF NOT EXISTS idx_logs_campaign ON campaign_logs (campaign_id);
+          CREATE INDEX IF NOT EXISTS idx_otp_email ON password_reset_otps (email, is_used);
+        `);
+        console.log('[Database] SQLite schema verified and ready.');
+        return;
+      }
+    }
+
+    // MySQL Schema Fallback
     await pool.query(`
       CREATE TABLE IF NOT EXISTS system_license_cache (
         id INT PRIMARY KEY DEFAULT 1,
@@ -22,7 +123,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 2. Users Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -34,7 +134,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 3. Meta WhatsApp Cloud API Config Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS meta_configs (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -49,7 +148,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 4. Contact Groups Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS contact_groups (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -59,7 +157,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 5. Contacts Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS contacts (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -72,7 +169,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 6. Campaigns Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS campaigns (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -89,7 +185,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 7. Campaign Logs Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS campaign_logs (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -103,7 +198,6 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // 8. Password Reset OTPs Table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS password_reset_otps (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -117,9 +211,8 @@ export async function initDatabaseSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    console.log('[Database] Schema initialized successfully.');
+    console.log('[Database] MySQL schema verified and ready.');
   } catch (error: any) {
     console.error('[Database] Schema initialization failed:', error.message);
   }
 }
-

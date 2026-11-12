@@ -1,24 +1,29 @@
 @echo off
-title WhatsApp Cloud API Platform - Starting Services
-color 0E
+title WhatsApp Business Cloud API & ERP Station - Logic First Technologies
+color 0A
 
 echo ==============================================================================
-echo   Starting WhatsApp Cloud API Standalone Platform
+echo   WhatsApp Business Cloud API Standalone Station
+echo   Developed by Logic First Technologies
+echo   - Local Dashboard & ERP API (Port 7050 - Auto Port Scanner Active)
+echo   - Database: Embedded SQLite (Zero Config)
 echo ==============================================================================
 echo.
 
-echo Launching Backend on Port 5000 in background window...
-start "WhatsApp Cloud Backend" cmd /k "cd backend && npm run dev"
+cd /d "%~dp0backend"
+echo [1/2] Verifying Node.js environment...
+where node >nul 2>nul
+if %errorlevel% neq 0 (
+    echo [ERROR] Node.js is NOT installed! Please install Node.js v18+ from https://nodejs.org
+    pause
+    exit /b 1
+)
 
-timeout /t 3 /nobreak >nul
+echo [2/2] Launching WhatsApp Station on Port 7050...
+if exist "dist\server.js" (
+    node dist\server.js
+) else (
+    npm start
+)
 
-echo Launching Frontend on Port 3000 in background window...
-start "WhatsApp Cloud Frontend" cmd /k "cd frontend && npm run dev"
-
-echo.
-echo ==============================================================================
-echo   Services Launched!
-echo   Frontend: http://localhost:3000
-echo   Backend:  http://localhost:5000
-echo ==============================================================================
-
+pause

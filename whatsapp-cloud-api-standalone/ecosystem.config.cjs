@@ -7,7 +7,7 @@ module.exports = {
       args: 'dist/server.js',
       env: {
         NODE_ENV: 'production',
-        PORT: 5000
+        PORT: 7050
       },
       instances: 1,
       autorestart: true,

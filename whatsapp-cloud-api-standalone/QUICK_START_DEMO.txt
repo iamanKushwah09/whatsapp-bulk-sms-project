@@ -1,0 +1,58 @@
+==============================================================================
+ WhatsApp Business Cloud API & ERP Station — Demo & Testing Guide
+ Developed by Logic First Technologies
+==============================================================================
+
+REQUIREMENTS:
+- Node.js v18 or higher installed (Download: https://nodejs.org)
+- Modern Web Browser (Google Chrome, Microsoft Edge, Mozilla Firefox)
+
+------------------------------------------------------------------------------
+HOW TO RUN THE DEMO (3 WAYS):
+------------------------------------------------------------------------------
+
+OPTION 1: 1-Click Instant Launch (Recommended for Demo)
+1. Double-click "start.bat"
+2. The station boots on Port 7050 (Safe & Unrestricted port).
+3. Your default web browser will automatically open:
+   👉 http://localhost:7050
+   
+   Note: Both the React Frontend Dashboard and Node.js Backend API
+   run unified on Port 7050 with embedded zero-config SQLite.
+
+OPTION 2: Development Mode with Live Code Reload
+1. Double-click "start-dev.bat"
+2. This launches two concurrent terminal windows:
+   - Backend API: http://localhost:7050
+   - Frontend UI:  http://localhost:3000 (Vite Hot-Reload proxying to :7050)
+
+OPTION 3: Reinstalling on a Clean Machine
+1. Double-click "install.bat" (installs all npm dependencies)
+2. Double-click "start.bat"
+
+------------------------------------------------------------------------------
+PORT CONFIGURATION NOTICE:
+------------------------------------------------------------------------------
+- Port 6000 is intentionally BLOCKED (reserved X11 port; blocked by Chrome ERR_UNSAFE_PORT).
+- Port 5000 is intentionally AVOIDED (avoids common macOS/Windows port conflicts).
+- Default Port: 7050 (Standard, clean, safe, unrestricted).
+- Built-in Automatic Port Scanner: If Port 7050 is ever busy, the server
+  automatically shifts to the next open safe port (e.g. 7051, 7052...)!
+
+------------------------------------------------------------------------------
+CORE FEATURES TO DEMO:
+------------------------------------------------------------------------------
+1. Meta Official Cloud API Configuration (Phone Number ID, WABA ID, Access Token)
+2. Contact Book with CSV / Excel bulk upload
+3. Real-time Template Synchronization from Meta Business Manager
+4. Bulk Campaign Dispatcher with live progress bar and delivery analytics
+5. ERP Integration Endpoints:
+   - http://localhost:7050/business
+   - http://localhost:7050/MessageRider
+6. Central Super Admin Licensing verification & 5-Day Offline Grace Mode
+7. Zero-Config Embedded SQLite Database (ready immediately without MySQL setup)
+
+==============================================================================
+Logic First Technologies — All Rights Reserved
+==============================================================================
+

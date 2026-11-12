@@ -40,6 +40,12 @@ import {
   verifyWebhook,
   handleWebhook
 } from '../controllers/webhook.controller';
+import {
+  getSystemConfig,
+  updateSystemConfig,
+  testDatabaseConnection,
+  testSuperAdminConnection
+} from '../controllers/config.controller';
 
 const router = Router();
 
@@ -86,6 +92,12 @@ router.delete('/campaigns/:id', requireAuth, deleteCampaign);
 // Meta Cloud Webhook
 router.get('/webhook', verifyWebhook);
 router.post('/webhook', handleWebhook);
+
+// System Runtime Configuration & Diagnostics
+router.get('/system/config', getSystemConfig);
+router.put('/system/config', updateSystemConfig);
+router.post('/system/test-db', testDatabaseConnection);
+router.post('/system/test-super-admin', testSuperAdminConnection);
 
 export default router;
 

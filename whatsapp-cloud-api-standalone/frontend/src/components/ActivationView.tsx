@@ -218,14 +218,20 @@ export const ActivationView: React.FC<ActivationViewProps> = ({ onActivated, onG
           paddingTop: 18,
           borderTop: '1px solid #f1f5f9',
           display: 'flex',
+          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 6,
+          gap: 4,
           fontSize: '0.75rem',
           color: '#94a3b8'
         }}>
-          <MessageSquare size={14} />
-          <span>WhatsApp Business SMS &bull; Meta Official Cloud API</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <MessageSquare size={14} />
+            <span>WhatsApp Business SMS &bull; Meta Official Cloud API</span>
+          </div>
+          <div>
+            © {new Date().getFullYear()} <strong style={{ color: '#64748b' }}>Logic First Technologies</strong>
+          </div>
         </div>
       </div>
     </div>
