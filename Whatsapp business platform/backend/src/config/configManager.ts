@@ -184,6 +184,7 @@ class ConfigManager {
   }
 
   public getConfig(): AppConfig {
+    this.config = this.loadConfig();
     return { ...this.config };
   }
 

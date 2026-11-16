@@ -52,12 +52,7 @@ export async function getMetaConfig(userId: number): Promise<MetaConfig | null> 
 
     if (rows && rows.length > 0) return rows[0];
 
-    // Fallback: get any latest connected config
-    const [allRows]: any = await pool.query(
-      'SELECT * FROM meta_configs WHERE status = ? ORDER BY id DESC LIMIT 1',
-      ['connected']
-    );
-    return allRows && allRows.length > 0 ? allRows[0] : null;
+    return null;
   } catch (error: any) {
     console.error('[MetaAPI] Failed to retrieve Meta credentials:', error.message);
     return null;
@@ -103,7 +98,8 @@ export async function verifyMetaCredentials(phoneNumberId: string, accessToken: 
 export async function exchangeEmbeddedSignupCode(
   code: string,
   explicitWabaId?: string,
-  explicitPhoneId?: string
+  explicitPhoneId?: string,
+  userId?: number
 ): Promise<{
   access_token: string;
   phone_number_id: string;
@@ -175,31 +171,76 @@ export async function exchangeEmbeddedSignupCode(
     });
 
     const granularScopes = debugRes.data?.data?.granular_scopes || [];
+    console.log('[DEBUG Meta] debug_token granular_scopes:', JSON.stringify(granularScopes));
+    console.log('[DEBUG Meta] explicit inputs:', { explicitWabaId, explicitPhoneId });
     const waScope = granularScopes.find((s: any) =>
       s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging'
     );
     if (!resolvedWabaId && waScope && Array.isArray(waScope.target_ids) && waScope.target_ids.length > 0) {
       resolvedWabaId = String(waScope.target_ids[0]);
     }
+    console.log('[DEBUG Meta] resolvedWabaId:', resolvedWabaId);
   } catch (debugErr: any) {
     console.warn('[MetaAPI] debug_token lookup failed:', debugErr.message);
   }
 
-  // 4. Fallback WABA discovery via /me/businesses or /me
+  // 4. Fallback WABA discovery via /me/businesses or existing stored credentials
   if (!resolvedWabaId) {
     try {
-      const meUrl = `${graphBase}/${graphVer}/me?fields=id,name,whatsapp_business_accounts`;
-      const meRes = await axios.get(meUrl, {
+      const bizRes = await axios.get(`${graphBase}/${graphVer}/me/businesses`, {
         headers: { Authorization: `Bearer ${userAccessToken}` },
         timeout: 10000
       });
-      const wabas = meRes.data?.whatsapp_business_accounts?.data;
-      if (Array.isArray(wabas) && wabas.length > 0) {
-        resolvedWabaId = String(wabas[0].id);
+      const businesses = bizRes.data?.data || [];
+      for (const biz of businesses) {
+        if (!resolvedWabaId && biz.id) {
+          try {
+            const ownedRes = await axios.get(`${graphBase}/${graphVer}/${biz.id}/owned_whatsapp_business_accounts`, {
+              headers: { Authorization: `Bearer ${userAccessToken}` },
+              timeout: 8000
+            });
+            const ownedWabas = ownedRes.data?.data || [];
+            if (ownedWabas.length > 0) {
+              resolvedWabaId = String(ownedWabas[0].id);
+              break;
+            }
+          } catch {}
+          try {
+            const clientRes = await axios.get(`${graphBase}/${graphVer}/${biz.id}/client_whatsapp_business_accounts`, {
+              headers: { Authorization: `Bearer ${userAccessToken}` },
+              timeout: 8000
+            });
+            const clientWabas = clientRes.data?.data || [];
+            if (clientWabas.length > 0) {
+              resolvedWabaId = String(clientWabas[0].id);
+              break;
+            }
+          } catch {}
+        }
       }
-    } catch (meErr: any) {
-      console.warn('[MetaAPI] /me WABA query warning:', meErr.message);
+    } catch (bizErr: any) {
+      console.warn('[MetaAPI] /me/businesses query note:', bizErr.message);
     }
+  }
+
+  // 4b. Fallback to existing WABA in database if accessible by this token
+  if (!resolvedWabaId) {
+    try {
+      const targetUserId = userId || 2;
+      const existingConfig = await getMetaConfig(targetUserId);
+      if (existingConfig?.waba_id) {
+        try {
+          const testRes = await axios.get(`${graphBase}/${graphVer}/${existingConfig.waba_id}/phone_numbers`, {
+            headers: { Authorization: `Bearer ${userAccessToken}` },
+            timeout: 8000
+          });
+          if (Array.isArray(testRes.data?.data) && testRes.data.data.length > 0) {
+            resolvedWabaId = existingConfig.waba_id;
+            console.log('[MetaAPI] Successfully resolved WABA from existing business configuration:', resolvedWabaId);
+          }
+        } catch {}
+      }
+    } catch {}
   }
 
   // 5. Discover Phone Number ID and details from WABA
@@ -214,6 +255,7 @@ export async function exchangeEmbeddedSignupCode(
         headers: { Authorization: `Bearer ${userAccessToken}` },
         timeout: 10000
       });
+      console.log('[DEBUG Meta] phoneRes.data for WABA ' + resolvedWabaId + ':', JSON.stringify(phoneRes.data));
       const phones = phoneRes.data?.data;
       if (Array.isArray(phones) && phones.length > 0) {
         const matched = resolvedPhoneId ? phones.find((p: any) => p.id === resolvedPhoneId) : phones[0];
@@ -238,6 +280,24 @@ export async function exchangeEmbeddedSignupCode(
     } catch (vErr: any) {
       console.warn('[MetaAPI] Direct phone check warning:', vErr.message);
     }
+  }
+
+  // 6b. Fallback to existing phone number in database if valid with this token
+  if (!resolvedPhoneId) {
+    try {
+      const targetUserId = userId || 2;
+      const existingConfig = await getMetaConfig(targetUserId);
+      if (existingConfig?.phone_number_id) {
+        const v = await verifyMetaCredentials(existingConfig.phone_number_id, userAccessToken);
+        if (v.valid) {
+          resolvedPhoneId = existingConfig.phone_number_id;
+          if (v.verified_name) verifiedName = v.verified_name;
+          if (v.display_phone_number) senderNumber = v.display_phone_number;
+          if (!resolvedWabaId && existingConfig.waba_id) resolvedWabaId = existingConfig.waba_id;
+          console.log('[MetaAPI] Successfully resolved Phone ID from existing configuration:', resolvedPhoneId);
+        }
+      }
+    } catch {}
   }
 
   if (!resolvedPhoneId) {

@@ -164,7 +164,7 @@ export async function embeddedExchange(req: AuthenticatedRequest, res: Response)
     }
 
     console.log(`[MetaController] Exchanging Embedded Signup code for user ${user.id}...`);
-    const details = await exchangeEmbeddedSignupCode(code, waba_id, phone_number_id);
+    const details = await exchangeEmbeddedSignupCode(code, waba_id, phone_number_id, user.id);
 
     // Persist to DB
     if (isFallback()) {
@@ -235,12 +235,11 @@ export async function disconnectConfig(req: AuthenticatedRequest, res: Response)
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
     if (isFallback()) {
-      const config = memoryDb.meta_configs.find(c => c.user_id === user.id);
-      if (config) config.status = 'disconnected';
+      memoryDb.meta_configs = memoryDb.meta_configs.filter(c => c.user_id !== user.id);
     } else {
       const pool = await getDbPool();
       if (pool) {
-        await pool.query("UPDATE meta_configs SET status = 'disconnected' WHERE user_id = ?", [user.id]);
+        await pool.query("DELETE FROM meta_configs WHERE user_id = ?", [user.id]);
       }
     }
 

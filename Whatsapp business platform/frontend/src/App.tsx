@@ -81,6 +81,7 @@ export const App: React.FC = () => {
     localStorage.removeItem('wa_cloud_user');
     setToken(null);
     setUser(null);
+    window.location.reload();
   };
 
   if (initLoading) {

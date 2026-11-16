@@ -77,6 +77,16 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
 
   useEffect(() => {
     fetchConfig();
+
+    // Pre-load Facebook SDK on component mount so popups open instantaneously without browser blocking
+    if (!(window as any).FB) {
+      const script = document.createElement('script');
+      script.src = 'https://connect.facebook.net/en_US/sdk.js';
+      script.async = true;
+      script.defer = true;
+      script.crossOrigin = 'anonymous';
+      document.body.appendChild(script);
+    }
   }, []);
 
   // Launch Official Meta WhatsApp Embedded Signup Popup
@@ -109,17 +119,19 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         let capturedSessionData: { phone_number_id?: string; waba_id?: string } = {};
 
         const messageHandler = (event: MessageEvent) => {
-          if (event.origin !== 'https://www.facebook.com' && event.origin !== 'https://web.facebook.com') {
+          if (!event.origin.includes('facebook.com')) {
             return;
           }
           try {
             const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+            console.log('[Meta Embedded postMessage]', event.origin, data);
             if (data?.type === 'WA_EMBEDDED_SIGNUP') {
-              if (data.event === 'FINISH') {
+              if (data.event === 'FINISH' || data.event === 'SUCCESS') {
                 capturedSessionData = {
-                  phone_number_id: data.data?.phone_number_id,
-                  waba_id: data.data?.waba_id
+                  phone_number_id: data.data?.phone_number_id || data.phone_number_id,
+                  waba_id: data.data?.waba_id || data.waba_id
                 };
+                console.log('[Meta Embedded capturedSessionData]', capturedSessionData);
               } else if (data.event === 'CANCEL') {
                 setConnectingEmbedded(false);
               }
@@ -133,37 +145,36 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
 
         // Open official Meta Login for Business dialog
         FB.login((response: any) => {
-          window.removeEventListener('message', messageHandler);
+          // Wait 600ms to allow Meta's popup window to dispatch the session data message
+          setTimeout(() => {
+            window.removeEventListener('message', messageHandler);
 
-          if (response.authResponse?.code) {
-            const code = response.authResponse.code;
-            api.post('/meta/embedded-exchange', {
-              code,
-              phone_number_id: capturedSessionData.phone_number_id,
-              waba_id: capturedSessionData.waba_id
-            }).then(async () => {
-              await fetchConfig();
-              if (onStatusChanged) onStatusChanged();
-            }).catch(err => {
-              setError(err.response?.data?.error || err.message || 'Meta Embedded Signup verification failed');
-            }).finally(() => {
+            if (response.authResponse?.code) {
+              const code = response.authResponse.code;
+              console.log('[Meta Login Code Captured]', code, 'SessionData:', capturedSessionData);
+              api.post('/meta/embedded-exchange', {
+                code,
+                phone_number_id: capturedSessionData.phone_number_id,
+                waba_id: capturedSessionData.waba_id
+              }).then(async () => {
+                await fetchConfig();
+                if (onStatusChanged) onStatusChanged();
+              }).catch(err => {
+                setError(err.response?.data?.error || err.message || 'Meta Embedded Signup verification failed');
+              }).finally(() => {
+                setConnectingEmbedded(false);
+              });
+            } else {
               setConnectingEmbedded(false);
-            });
-          } else {
-            setConnectingEmbedded(false);
-            if (response.status !== 'unknown') {
-              setError('Facebook authorization was cancelled or not granted.');
+              if (response.status !== 'unknown') {
+                setError('Facebook authorization was cancelled or not granted.');
+              }
             }
-          }
+          }, 600);
         }, {
           config_id: embeddedConfig.config_id,
           response_type: 'code',
-          override_default_response_type: true,
-          extras: {
-            setup: {},
-            featureType: '',
-            sessionInfoVersion: '2'
-          }
+          override_default_response_type: true
         });
       } catch (err: any) {
         setError(err.message || 'Failed to initialize Meta Login');
