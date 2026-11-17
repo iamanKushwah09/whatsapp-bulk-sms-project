@@ -21,7 +21,8 @@ import {
   getTemplates,
   createTemplate,
   deleteTemplate,
-  getEligibility
+  getEligibility,
+  getAccountHealthStatus
 } from '../controllers/meta.controller';
 import {
   getGroups,
@@ -75,6 +76,7 @@ router.get('/meta/templates', requireAuth, getTemplates);
 router.post('/meta/templates', requireAuth, createTemplate);
 router.delete('/meta/templates/:name', requireAuth, deleteTemplate);
 router.get('/meta/eligibility', requireAuth, getEligibility);
+router.get('/meta/account-health', requireAuth, getAccountHealthStatus);
 
 // Protected Contact Book & Groups
 router.get('/contacts/groups', requireAuth, getGroups);

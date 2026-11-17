@@ -10,7 +10,8 @@ import {
   createMetaTemplate,
   deleteMetaTemplate,
   getSampleMediaHeaderHandle,
-  checkMarketingMessagesEligibility
+  checkMarketingMessagesEligibility,
+  getAccountHealth
 } from '../services/metaCloudApi.service';
 
 export async function getConfig(req: AuthenticatedRequest, res: Response) {
@@ -491,6 +492,18 @@ export async function getEligibility(req: AuthenticatedRequest, res: Response) {
     return res.json(result);
   } catch (error: any) {
     return res.json({ is_eligible: false, is_onboarded: false, error: error.message });
+  }
+}
+
+export async function getAccountHealthStatus(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const health = await getAccountHealth(user.id);
+    return res.json(health);
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to fetch account health' });
   }
 }
 
