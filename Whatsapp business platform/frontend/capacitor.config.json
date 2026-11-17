@@ -1,0 +1,10 @@
+{
+  "appId": "com.logicfirst.whatsappbusiness",
+  "appName": "WhatsApp Business SMS",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}
+

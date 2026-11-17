@@ -540,10 +540,12 @@ async function verifyLicense(req, res) {
         const now = toMySQLDateTime(new Date());
         const reportedSms = Number(sms_used_count) || 0;
         const reportedUsers = Number(active_user_count) || 0;
+        let currentUsedSms = 0;
         if ((0, connection_1.isFallback)()) {
             dbLicense.last_checked_at = now;
             dbLicense.last_reported_sms_used = Math.max(dbLicense.last_reported_sms_used || 0, reportedSms);
             dbLicense.last_reported_active_users = Math.max(dbLicense.last_reported_active_users || 0, reportedUsers);
+            currentUsedSms = dbLicense.last_reported_sms_used;
         }
         else {
             const pool = await (0, connection_1.getDbPool)();
@@ -553,6 +555,13 @@ async function verifyLicense(req, res) {
                last_reported_sms_used = GREATEST(COALESCE(last_reported_sms_used, 0), ?), 
                last_reported_active_users = GREATEST(COALESCE(last_reported_active_users, 0), ?) 
            WHERE license_id = ?`, [now, reportedSms, reportedUsers, license_id]);
+                const [freshRows] = await pool.query('SELECT last_reported_sms_used FROM licenses WHERE license_id = ?', [license_id]);
+                if (freshRows && freshRows.length > 0) {
+                    currentUsedSms = Number(freshRows[0].last_reported_sms_used) || 0;
+                }
+                else {
+                    currentUsedSms = Math.max(Number(dbLicense.last_reported_sms_used) || 0, reportedSms);
+                }
             }
         }
         const parsedModes = typeof dbLicense.allowed_modes === 'string' ? JSON.parse(dbLicense.allowed_modes) : dbLicense.allowed_modes;
@@ -565,9 +574,14 @@ async function verifyLicense(req, res) {
                 admin_name: dbLicense.admin_name,
                 max_users: dbLicense.max_users,
                 sms_quota_total: dbLicense.sms_quota_total,
+                sms_quota_used: currentUsedSms,
+                sms_quota_remaining: Math.max(0, (dbLicense.sms_quota_total || 0) - currentUsedSms),
                 allowed_modes: parsedModes,
                 expires_at: dbLicense.expires_at
             },
+            sms_quota_total: dbLicense.sms_quota_total,
+            sms_quota_used: currentUsedSms,
+            sms_quota_remaining: Math.max(0, (dbLicense.sms_quota_total || 0) - currentUsedSms),
             global_mode_configs: modesConfig.map(m => ({
                 mode_key: m.mode_key,
                 display_name: m.display_name,

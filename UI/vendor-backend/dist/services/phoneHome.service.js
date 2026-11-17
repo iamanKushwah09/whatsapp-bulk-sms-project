@@ -187,6 +187,8 @@ async function performPhoneHomeCheck(licenseId, licenseKey) {
         });
         if (response.data && response.data.valid) {
             const nowIso = new Date().toISOString();
+            const serverSmsUsed = Number(response.data.license?.sms_quota_used ?? response.data.sms_quota_used) || 0;
+            const finalSmsUsed = Math.max(smsUsedCount, serverSmsUsed);
             cachedLicense = {
                 valid: true,
                 status: response.data.status || 'active',
@@ -203,7 +205,7 @@ async function performPhoneHomeCheck(licenseId, licenseKey) {
                 grace_period_active: false,
                 grace_hours_remaining: exports.GRACE_PERIOD_DAYS * 24
             };
-            console.log(`[PhoneHome] Verification successful for license: ${targetLicenseId}`);
+            console.log(`[PhoneHome] Verification successful for license: ${targetLicenseId} (Used: ${finalSmsUsed}/${response.data.license.sms_quota_total})`);
             if (targetLicenseKey) {
                 await persistLicenseCacheToDb(cachedLicense, targetLicenseKey);
             }

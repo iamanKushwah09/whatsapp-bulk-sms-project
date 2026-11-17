@@ -599,10 +599,12 @@ export async function verifyLicense(req: Request, res: Response) {
     const reportedSms = Number(sms_used_count) || 0;
     const reportedUsers = Number(active_user_count) || 0;
 
+    let currentUsedSms = 0;
     if (isFallback()) {
       dbLicense.last_checked_at = now;
       dbLicense.last_reported_sms_used = Math.max(dbLicense.last_reported_sms_used || 0, reportedSms);
       dbLicense.last_reported_active_users = Math.max(dbLicense.last_reported_active_users || 0, reportedUsers);
+      currentUsedSms = dbLicense.last_reported_sms_used;
     } else {
       const pool = await getDbPool();
       if (pool) {
@@ -614,6 +616,12 @@ export async function verifyLicense(req: Request, res: Response) {
            WHERE license_id = ?`,
           [now, reportedSms, reportedUsers, license_id]
         );
+        const [freshRows]: any = await pool.query('SELECT last_reported_sms_used FROM licenses WHERE license_id = ?', [license_id]);
+        if (freshRows && freshRows.length > 0) {
+          currentUsedSms = Number(freshRows[0].last_reported_sms_used) || 0;
+        } else {
+          currentUsedSms = Math.max(Number(dbLicense.last_reported_sms_used) || 0, reportedSms);
+        }
       }
     }
 
@@ -628,9 +636,14 @@ export async function verifyLicense(req: Request, res: Response) {
         admin_name: dbLicense.admin_name,
         max_users: dbLicense.max_users,
         sms_quota_total: dbLicense.sms_quota_total,
+        sms_quota_used: currentUsedSms,
+        sms_quota_remaining: Math.max(0, (dbLicense.sms_quota_total || 0) - currentUsedSms),
         allowed_modes: parsedModes,
         expires_at: dbLicense.expires_at
       },
+      sms_quota_total: dbLicense.sms_quota_total,
+      sms_quota_used: currentUsedSms,
+      sms_quota_remaining: Math.max(0, (dbLicense.sms_quota_total || 0) - currentUsedSms),
       global_mode_configs: modesConfig.map(m => ({
         mode_key: m.mode_key,
         display_name: m.display_name,
