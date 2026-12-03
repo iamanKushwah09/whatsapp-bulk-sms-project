@@ -22,6 +22,7 @@ export function verifyWebhook(req: Request, res: Response) {
 
 /**
  * Meta Webhook Event Receiver (POST /webhook)
+ * Handles delivery statuses, incoming customer messages, and Coexistence events (smb_message_echoes, history)
  */
 export async function handleWebhook(req: Request, res: Response) {
   try {
@@ -32,7 +33,10 @@ export async function handleWebhook(req: Request, res: Response) {
       for (const entry of entries) {
         const changes = entry.changes || [];
         for (const change of changes) {
+          const field = change.field;
           const value = change.value;
+
+          // 1. Delivery Status Updates (Sent, Delivered, Read, Failed)
           if (value?.statuses) {
             for (const statusObj of value.statuses) {
               const metaMsgId = statusObj.id;
@@ -51,9 +55,34 @@ export async function handleWebhook(req: Request, res: Response) {
                       );
                     }
                   }
-                } catch (dbErr) {}
+                } catch (dbErr: any) {
+                  console.warn('[Webhook] Failed to update message status:', dbErr.message);
+                }
               }
             }
+          }
+
+          // 2. Inbound Customer Messages
+          if (field === 'messages' && value?.messages) {
+            for (const msg of value.messages) {
+              const fromPhone = msg.from;
+              const textBody = msg.text?.body || `[${msg.type || 'Media'}]`;
+              console.log(`[Webhook Inbound Message] From: ${fromPhone} | Body: ${textBody}`);
+            }
+          }
+
+          // 3. Coexistence Echoes (Messages sent natively from Mobile WhatsApp Business App)
+          if (field === 'smb_message_echoes' && value?.messages) {
+            for (const echoMsg of value.messages) {
+              const toPhone = echoMsg.to || echoMsg.recipient_id;
+              const textBody = echoMsg.text?.body || `[${echoMsg.type || 'Media'}]`;
+              console.log(`[Webhook Coexistence Echo] Sent from Mobile WhatsApp Business App to: ${toPhone} | Body: ${textBody}`);
+            }
+          }
+
+          // 4. Coexistence Historical Chat Sync
+          if (field === 'history') {
+            console.log('[Webhook Coexistence History Sync] Historical chat synchronization payload received');
           }
         }
       }

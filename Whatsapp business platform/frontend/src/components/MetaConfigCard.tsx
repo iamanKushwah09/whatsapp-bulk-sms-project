@@ -136,7 +136,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
           appId: embeddedConfig.app_id,
           autoLogAppEvents: true,
           xfbml: true,
-          version: embeddedConfig.version || 'v20.0'
+          version: embeddedConfig.version || 'v21.0'
         });
 
         // Listen for Meta session messages (WABA ID & Phone Number ID)
@@ -167,7 +167,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
 
         window.addEventListener('message', messageHandler);
 
-        // Open official Meta Login for Business dialog
+        // Open official Meta Login for Business dialog with Coexistence Mode (SMB Onboarding)
         FB.login((response: any) => {
           // Wait 600ms to allow Meta's popup window to dispatch the session data message
           setTimeout(() => {
@@ -198,7 +198,13 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         }, {
           config_id: embeddedConfig.config_id,
           response_type: 'code',
-          override_default_response_type: true
+          override_default_response_type: true,
+          extras: {
+            featureType: 'whatsapp_business_app_onboarding', // CRITICAL: Enables Coexistence (App + API on same number)
+            sessionInfoVersion: '3',                         // Version 3 provides granular WABA & Phone IDs
+            version: 'v4',                                   // Embedded Signup v4
+            setup: {}
+          }
         });
       } catch (err: any) {
         setError(err.message || 'Failed to initialize Meta Login');
@@ -244,7 +250,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         configured: true,
         app_id: quickAppId.trim(),
         config_id: quickConfigId.trim(),
-        version: 'v20.0'
+        version: 'v21.0'
       });
       setShowEmbeddedSetup(false);
     } catch (err: any) {
@@ -672,11 +678,14 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                 </svg>
               </div>
 
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: 20, fontSize: '0.72rem', fontWeight: 700, marginBottom: 8 }}>
+                <span>✨ Dual-Mode (Coexistence Active)</span>
+              </div>
               <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginBottom: 4 }}>
-                Connect with Facebook &amp; WhatsApp in 2 Minutes
+                Connect WhatsApp Business in Coexistence Mode
               </h4>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 520, margin: '0 auto 20px', lineHeight: 1.5 }}>
-                Click below to launch official Meta popup dialog. Login to your Facebook account, select your business, verify OTP on your phone, and your account connects instantly without manual copy-pasting.
+              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 540, margin: '0 auto 20px', lineHeight: 1.5 }}>
+                Use your active number on <strong>both the WhatsApp Business Mobile App and this Cloud API platform simultaneously</strong>. Login with Facebook, select your business, verify OTP, and you are ready!
               </p>
 
               {/* Steps pills */}

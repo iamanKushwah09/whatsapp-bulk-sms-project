@@ -137,7 +137,7 @@ export async function getEmbeddedConfig(req: AuthenticatedRequest, res: Response
     const cfg = configManager.getConfig();
     const appId = (cfg.META_APP_ID || process.env.META_APP_ID || '').trim();
     const configId = (cfg.META_CONFIG_ID || process.env.META_CONFIG_ID || '').trim();
-    const version = (cfg.WA_BUSINESS_VERSION || 'v20.0').trim();
+    const version = (cfg.WA_BUSINESS_VERSION || 'v21.0').trim();
 
     return res.json({
       configured: Boolean(appId && configId),

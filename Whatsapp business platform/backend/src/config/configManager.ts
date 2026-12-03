@@ -126,7 +126,7 @@ const DEFAULT_CONFIG: AppConfig = {
   OFFLINE_GRACE_DAYS: 5,
   HEARTBEAT_INTERVAL_MINUTES: 60,
   WA_BUSINESS_URL: process.env.WA_BUSINESS_URL || 'https://graph.facebook.com',
-  WA_BUSINESS_VERSION: process.env.WA_BUSINESS_VERSION || 'v20.0',
+  WA_BUSINESS_VERSION: process.env.WA_BUSINESS_VERSION || 'v21.0',
   WEBHOOK_VERIFY_TOKEN: process.env.WEBHOOK_VERIFY_TOKEN || 'wa_cloud_webhook_verify_token_2026',
   META_APP_ID: process.env.META_APP_ID || '',
   META_APP_SECRET: process.env.META_APP_SECRET || '',

@@ -5,9 +5,9 @@ import { configManager } from '../config/configManager';
 
 dotenv.config();
 
-const getGraphUrl = () => `${configManager.getConfig().WA_BUSINESS_URL || 'https://graph.facebook.com'}/${configManager.getConfig().WA_BUSINESS_VERSION || 'v20.0'}`;
+const getGraphUrl = () => `${configManager.getConfig().WA_BUSINESS_URL || 'https://graph.facebook.com'}/${configManager.getConfig().WA_BUSINESS_VERSION || 'v21.0'}`;
 const META_GRAPH_URL = configManager.getConfig().WA_BUSINESS_URL || 'https://graph.facebook.com';
-const META_GRAPH_VERSION = configManager.getConfig().WA_BUSINESS_VERSION || 'v20.0';
+const META_GRAPH_VERSION = configManager.getConfig().WA_BUSINESS_VERSION || 'v21.0';
 
 export interface MetaConfig {
   id?: number;
@@ -111,7 +111,7 @@ export async function exchangeEmbeddedSignupCode(
   const appId = (cfg.META_APP_ID || process.env.META_APP_ID || '').trim();
   const appSecret = (cfg.META_APP_SECRET || process.env.META_APP_SECRET || '').trim();
   const graphBase = cfg.WA_BUSINESS_URL || 'https://graph.facebook.com';
-  const graphVer = cfg.WA_BUSINESS_VERSION || 'v20.0';
+  const graphVer = cfg.WA_BUSINESS_VERSION || 'v21.0';
 
   if (!appId || !appSecret) {
     throw new Error('Meta App ID and Meta App Secret must be configured in System Settings or Environment Variables to use 1-Click Embedded Signup.');
