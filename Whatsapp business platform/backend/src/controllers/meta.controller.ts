@@ -5,6 +5,7 @@ import { configManager } from '../config/configManager';
 import {
   getMetaConfig,
   verifyMetaCredentials,
+  registerPhoneNumber,
   exchangeEmbeddedSignupCode,
   fetchMetaTemplates,
   createMetaTemplate,
@@ -70,6 +71,9 @@ export async function saveConfig(req: AuthenticatedRequest, res: Response) {
       });
     }
 
+    // 1b. Ensure Phone Number is registered on Cloud API (prevents #133010)
+    await registerPhoneNumber(cleanPhoneId, cleanToken, req.body?.pin);
+
     const verifiedName = verifyResult.verified_name || cleanSender || 'Verified WhatsApp Business';
 
     // 2. Persist to DB
@@ -126,6 +130,27 @@ export async function saveConfig(req: AuthenticatedRequest, res: Response) {
   } catch (error: any) {
     console.error('saveConfig error:', error);
     return res.status(500).json({ error: error.message || 'Failed to save Meta configuration' });
+  }
+}
+
+export async function registerConnectedPhone(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const config = await getMetaConfig(user.id);
+    if (!config) {
+      return res.status(400).json({ error: 'No connected WhatsApp Business configuration found.' });
+    }
+
+    const result = await registerPhoneNumber(config.phone_number_id, config.access_token, req.body?.pin);
+    if (!result.success) {
+      return res.status(400).json({ error: result.error || 'Phone registration failed' });
+    }
+
+    return res.json({ success: true, message: 'Phone number registered on Meta Cloud API!' });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to register phone number' });
   }
 }
 

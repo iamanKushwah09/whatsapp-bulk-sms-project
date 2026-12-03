@@ -21,7 +21,9 @@ export const memoryDb = {
   contact_groups: [] as any[],
   contacts: [] as any[],
   campaigns: [] as any[],
-  campaign_logs: [] as any[]
+  campaign_logs: [] as any[],
+  conversations: [] as any[],
+  messages: [] as any[]
 };
 
 /**
@@ -110,6 +112,18 @@ export async function getDbPool(): Promise<IDbPool | null> {
 
   // 2. Secondary Engine: MySQL (Optional enterprise choice)
   if (currentConfig.DB_ENGINE === 'mysql') {
+    const isRemoteHost =
+      currentConfig.DB_HOST &&
+      currentConfig.DB_HOST !== 'localhost' &&
+      currentConfig.DB_HOST !== '127.0.0.1';
+    const useSsl = process.env.DB_SSL === 'true' || (process.env.DB_SSL !== 'false' && isRemoteHost);
+    const sslConfig = useSsl
+      ? {
+          minVersion: 'TLSv1.2' as const,
+          rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false'
+        }
+      : undefined;
+
     const candidatePasswords = [
       currentConfig.DB_PASSWORD,
       '1234',
@@ -119,7 +133,7 @@ export async function getDbPool(): Promise<IDbPool | null> {
 
     for (const pass of candidatePasswords) {
       try {
-        const mysqlConfig = {
+        const mysqlConfig: any = {
           host: currentConfig.DB_HOST,
           port: currentConfig.DB_PORT,
           user: currentConfig.DB_USER,
@@ -127,7 +141,8 @@ export async function getDbPool(): Promise<IDbPool | null> {
           database: currentConfig.DB_NAME,
           waitForConnections: true,
           connectionLimit: 10,
-          queueLimit: 0
+          queueLimit: 0,
+          ...(sslConfig ? { ssl: sslConfig } : {})
         };
 
         // Ensure database exists
@@ -136,7 +151,8 @@ export async function getDbPool(): Promise<IDbPool | null> {
             host: mysqlConfig.host,
             port: mysqlConfig.port,
             user: mysqlConfig.user,
-            password: mysqlConfig.password
+            password: mysqlConfig.password,
+            ...(sslConfig ? { ssl: sslConfig } : {})
           });
           await initConnection.query(`CREATE DATABASE IF NOT EXISTS \`${mysqlConfig.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
           await initConnection.end();

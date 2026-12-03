@@ -23,6 +23,11 @@ export default defineConfig({
       '/MessageRider': {
         target: 'http://localhost:7050',
         changeOrigin: true
+      },
+      '/socket.io': {
+        target: 'http://localhost:7050',
+        ws: true,
+        changeOrigin: true
       }
     }
   }

@@ -318,6 +318,9 @@ export async function exchangeEmbeddedSignupCode(
     }
   }
 
+  // 8. Auto-register phone number on Cloud API (prevents #133010 Account not registered)
+  await registerPhoneNumber(resolvedPhoneId, userAccessToken);
+
   return {
     access_token: userAccessToken,
     phone_number_id: resolvedPhoneId,
@@ -325,6 +328,37 @@ export async function exchangeEmbeddedSignupCode(
     sender_number: senderNumber,
     verified_name: verifiedName
   };
+}
+
+/**
+ * Register a WhatsApp Phone Number on Meta Cloud API (fixes #133010 Account not registered)
+ */
+export async function registerPhoneNumber(
+  phoneNumberId: string,
+  accessToken: string,
+  pin: string = '123456'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const cleanPin = /^\d{6}$/.test(String(pin || '').trim()) ? String(pin).trim() : '123456';
+    const url = `${getGraphUrl()}/${phoneNumberId}/register`;
+    await axios.post(
+      url,
+      { messaging_product: 'whatsapp', pin: cleanPin },
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 15000
+      }
+    );
+    console.log(`[MetaAPI] Phone Number ${phoneNumberId} registered on Cloud API.`);
+    return { success: true };
+  } catch (error: any) {
+    const msg = error.response?.data?.error?.message || error.message;
+    console.warn(`[MetaAPI] Phone register note for ${phoneNumberId}:`, msg);
+    return { success: false, error: msg };
+  }
 }
 
 /**

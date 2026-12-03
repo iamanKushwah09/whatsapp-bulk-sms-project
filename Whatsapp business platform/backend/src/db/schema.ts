@@ -96,10 +96,48 @@ export async function initDatabaseSchema() {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
           );
 
+          CREATE TABLE IF NOT EXISTS conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            phone_number_id TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            customer_name TEXT,
+            last_message_preview TEXT,
+            last_message_type TEXT DEFAULT 'text',
+            last_message_at TEXT,
+            last_customer_message_at TEXT,
+            unread_count INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(user_id, phone_number_id, customer_phone)
+          );
+
+          CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            meta_message_id TEXT,
+            direction TEXT NOT NULL,
+            source TEXT DEFAULT 'customer',
+            message_type TEXT DEFAULT 'text',
+            body TEXT,
+            media_id TEXT,
+            media_url TEXT,
+            media_mime TEXT,
+            media_filename TEXT,
+            status TEXT DEFAULT 'sent',
+            error_message TEXT,
+            timestamp_ms INTEGER NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
           CREATE INDEX IF NOT EXISTS idx_contacts_user_group ON contacts (user_id, group_id);
           CREATE INDEX IF NOT EXISTS idx_campaigns_user ON campaigns (user_id);
           CREATE INDEX IF NOT EXISTS idx_logs_campaign ON campaign_logs (campaign_id);
           CREATE INDEX IF NOT EXISTS idx_otp_email ON password_reset_otps (email, is_used);
+          CREATE INDEX IF NOT EXISTS idx_conv_user_last ON conversations (user_id, last_message_at);
+          CREATE INDEX IF NOT EXISTS idx_msg_conv_ts ON messages (conversation_id, timestamp_ms);
+          CREATE INDEX IF NOT EXISTS idx_msg_meta_id ON messages (meta_message_id);
         `);
         console.log('[Database] SQLite schema verified and ready.');
         return;
@@ -208,6 +246,48 @@ export async function initDatabaseSchema() {
         is_used TINYINT(1) DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_email_used (email, is_used)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS conversations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        phone_number_id VARCHAR(100) NOT NULL,
+        customer_phone VARCHAR(50) NOT NULL,
+        customer_name VARCHAR(255) NULL,
+        last_message_preview TEXT NULL,
+        last_message_type VARCHAR(50) DEFAULT 'text',
+        last_message_at DATETIME NULL,
+        last_customer_message_at DATETIME NULL,
+        unread_count INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_conv_user_phone (user_id, phone_number_id, customer_phone),
+        INDEX idx_conv_user_last (user_id, last_message_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS messages (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        conversation_id INT NOT NULL,
+        user_id INT NOT NULL,
+        meta_message_id VARCHAR(255) NULL,
+        direction ENUM('inbound', 'outbound') NOT NULL,
+        source VARCHAR(50) DEFAULT 'customer',
+        message_type VARCHAR(50) DEFAULT 'text',
+        body TEXT NULL,
+        media_id VARCHAR(255) NULL,
+        media_url TEXT NULL,
+        media_mime VARCHAR(100) NULL,
+        media_filename VARCHAR(255) NULL,
+        status VARCHAR(50) DEFAULT 'sent',
+        error_message TEXT NULL,
+        timestamp_ms BIGINT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_msg_conv_ts (conversation_id, timestamp_ms),
+        INDEX idx_msg_meta_id (meta_message_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
