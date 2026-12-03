@@ -160,6 +160,24 @@ class ConfigManager {
         console.log(`[ConfigManager] Loaded configuration from ${this.configFilePath}`);
         const loaded = { ...DEFAULT_CONFIG, ...parsed };
 
+        // Environment variables take precedence for cloud/container deployments (Render, Docker, etc.)
+        if (process.env.PORT) loaded.PORT = Number(process.env.PORT);
+        if (process.env.DB_ENGINE === 'mysql' || process.env.DB_ENGINE === 'sqlite') {
+          loaded.DB_ENGINE = process.env.DB_ENGINE;
+        }
+        if (process.env.DB_HOST) loaded.DB_HOST = process.env.DB_HOST;
+        if (process.env.DB_PORT) loaded.DB_PORT = Number(process.env.DB_PORT);
+        if (process.env.DB_USER) loaded.DB_USER = process.env.DB_USER;
+        if (process.env.DB_PASSWORD !== undefined) loaded.DB_PASSWORD = process.env.DB_PASSWORD;
+        if (process.env.DB_NAME) loaded.DB_NAME = process.env.DB_NAME;
+        if (process.env.JWT_SECRET) loaded.JWT_SECRET = process.env.JWT_SECRET;
+        if (process.env.META_APP_ID) loaded.META_APP_ID = process.env.META_APP_ID;
+        if (process.env.META_APP_SECRET) loaded.META_APP_SECRET = process.env.META_APP_SECRET;
+        if (process.env.META_CONFIG_ID) loaded.META_CONFIG_ID = process.env.META_CONFIG_ID;
+        if (process.env.WEBHOOK_VERIFY_TOKEN) loaded.WEBHOOK_VERIFY_TOKEN = process.env.WEBHOOK_VERIFY_TOKEN;
+        if (process.env.CORS_ORIGIN) loaded.CORS_ORIGIN = process.env.CORS_ORIGIN;
+        if (process.env.SUPER_ADMIN_SERVER_URL) loaded.SUPER_ADMIN_SERVER_URL = process.env.SUPER_ADMIN_SERVER_URL;
+
         // Validate that loaded SQLite path is writable; if not, use safe AppData path
         try {
           const dir = path.dirname(path.resolve(loaded.SQLITE_PATH));
