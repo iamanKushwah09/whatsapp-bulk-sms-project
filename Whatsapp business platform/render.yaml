@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: whatsapp-business-backend
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_ENGINE
+        value: mysql
+      - key: DB_SSL
+        value: "true"
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: wa_cloud
+      - key: JWT_SECRET
+        generateValue: true
+      - key: META_APP_ID
+        value: "1724558275291515"
+      - key: META_APP_SECRET
+        sync: false
+      - key: WEBHOOK_VERIFY_TOKEN
+        value: wa_cloud_webhook_verify_token_2026
+      - key: CORS_ORIGIN
+        value: "*"
