@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { requireAuth } from '../middleware/auth.middleware';
 import {
   getActivationStatus,
@@ -21,7 +22,9 @@ import {
   getTemplates,
   createTemplate,
   deleteTemplate,
-  getEligibility
+  getEligibility,
+  getAccountHealthStatus,
+  registerConnectedPhone
 } from '../controllers/meta.controller';
 import {
   getGroups,
@@ -48,6 +51,21 @@ import {
   testDatabaseConnection,
   testSuperAdminConnection
 } from '../controllers/config.controller';
+import {
+  getConversations,
+  getConversationMessages,
+  markConversationRead,
+  startConversation,
+  sendChatText,
+  sendChatMedia,
+  sendChatTemplate,
+  proxyChatMedia
+} from '../controllers/chat.controller';
+
+const chatUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 }
+});
 
 const router = Router();
 
@@ -75,6 +93,8 @@ router.get('/meta/templates', requireAuth, getTemplates);
 router.post('/meta/templates', requireAuth, createTemplate);
 router.delete('/meta/templates/:name', requireAuth, deleteTemplate);
 router.get('/meta/eligibility', requireAuth, getEligibility);
+router.get('/meta/account-health', requireAuth, getAccountHealthStatus);
+router.post('/meta/register-phone', requireAuth, registerConnectedPhone);
 
 // Protected Contact Book & Groups
 router.get('/contacts/groups', requireAuth, getGroups);
@@ -96,6 +116,16 @@ router.delete('/campaigns/:id', requireAuth, deleteCampaign);
 // Meta Cloud Webhook
 router.get('/webhook', verifyWebhook);
 router.post('/webhook', handleWebhook);
+
+// Protected Live Inbox & Coexistence Chat Routes
+router.get('/chats', requireAuth, getConversations);
+router.post('/chats/start', requireAuth, startConversation);
+router.get('/chats/media/:mediaId', requireAuth, proxyChatMedia);
+router.get('/chats/:id/messages', requireAuth, getConversationMessages);
+router.post('/chats/:id/read', requireAuth, markConversationRead);
+router.post('/chats/:id/messages', requireAuth, sendChatText);
+router.post('/chats/:id/media', requireAuth, chatUpload.single('file'), sendChatMedia);
+router.post('/chats/:id/template', requireAuth, sendChatTemplate);
 
 // System Runtime Configuration & Diagnostics
 router.get('/system/config', getSystemConfig);

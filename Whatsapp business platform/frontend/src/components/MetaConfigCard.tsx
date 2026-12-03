@@ -12,7 +12,11 @@ import {
   Settings,
   ChevronDown,
   ChevronUp,
-  AlertCircle
+  AlertCircle,
+  CreditCard,
+  Building2,
+  Activity,
+  RefreshCw
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -50,6 +54,22 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   const [wabaId, setWabaId] = useState('');
   const [senderNumber, setSenderNumber] = useState('');
 
+  // Live Meta Account Health, Quality & Direct Action Links
+  const [healthData, setHealthData] = useState<any>(null);
+  const [loadingHealth, setLoadingHealth] = useState(false);
+
+  const fetchHealth = async () => {
+    setLoadingHealth(true);
+    try {
+      const res = await api.get('/meta/account-health');
+      setHealthData(res.data);
+    } catch (e) {
+      console.error('Failed to fetch account health', e);
+    } finally {
+      setLoadingHealth(false);
+    }
+  };
+
   const fetchConfig = async () => {
     setLoading(true);
     try {
@@ -58,11 +78,15 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         api.get('/meta/embedded-config').catch(() => ({ data: { configured: false } }))
       ]);
 
-      setConfig(confRes.data?.config);
-      if (confRes.data?.config) {
-        setPhoneId(confRes.data.config.phone_number_id || '');
-        setWabaId(confRes.data.config.waba_id || '');
-        setSenderNumber(confRes.data.config.sender_number || '');
+      const cfg = confRes.data?.config;
+      setConfig(cfg);
+      if (cfg) {
+        setPhoneId(cfg.phone_number_id || '');
+        setWabaId(cfg.waba_id || '');
+        setSenderNumber(cfg.sender_number || '');
+        if (cfg.status === 'connected') {
+          fetchHealth();
+        }
       }
 
       setEmbeddedConfig(embedRes.data || { configured: false });
@@ -112,7 +136,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
           appId: embeddedConfig.app_id,
           autoLogAppEvents: true,
           xfbml: true,
-          version: embeddedConfig.version || 'v20.0'
+          version: embeddedConfig.version || 'v21.0'
         });
 
         // Listen for Meta session messages (WABA ID & Phone Number ID)
@@ -143,7 +167,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
 
         window.addEventListener('message', messageHandler);
 
-        // Open official Meta Login for Business dialog
+        // Open official Meta Login for Business dialog with Coexistence Mode (SMB Onboarding)
         FB.login((response: any) => {
           // Wait 600ms to allow Meta's popup window to dispatch the session data message
           setTimeout(() => {
@@ -174,7 +198,13 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         }, {
           config_id: embeddedConfig.config_id,
           response_type: 'code',
-          override_default_response_type: true
+          override_default_response_type: true,
+          extras: {
+            featureType: 'whatsapp_business_app_onboarding', // CRITICAL: Enables Coexistence (App + API on same number)
+            sessionInfoVersion: '3',                         // Version 3 provides granular WABA & Phone IDs
+            version: 'v4',                                   // Embedded Signup v4
+            setup: {}
+          }
         });
       } catch (err: any) {
         setError(err.message || 'Failed to initialize Meta Login');
@@ -220,7 +250,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
         configured: true,
         app_id: quickAppId.trim(),
         config_id: quickConfigId.trim(),
-        version: 'v20.0'
+        version: 'v21.0'
       });
       setShowEmbeddedSetup(false);
     } catch (err: any) {
@@ -283,59 +313,236 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
   return (
     <div className="card">
       {isConnected ? (
-        /* ─── CONNECTED STATE: SLEEK ENTERPRISE STATUS BAR ─────────────────── */
-        <div style={{
-          background: 'linear-gradient(135deg, rgba(5,150,105,0.06) 0%, rgba(16,185,129,0.02) 100%)',
-          border: '1.5px solid #a7f3d0',
-          borderRadius: 16,
-          padding: '16px 20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 16
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{
-              width: 44,
-              height: 44,
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 10px rgba(5,150,105,0.25)',
-              flexShrink: 0
-            }}>
-              <CheckCircle2 size={24} />
+        /* ─── CONNECTED STATE: ENTERPRISE HUB WITH HEALTH, BILLING & VERIFICATION ─── */
+        <div>
+          {/* Top Status Banner */}
+          <div style={{
+            background: 'linear-gradient(135deg, rgba(5,150,105,0.06) 0%, rgba(16,185,129,0.02) 100%)',
+            border: '1.5px solid #a7f3d0',
+            borderRadius: 16,
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 16
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+              <div style={{
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 10px rgba(5,150,105,0.25)',
+                flexShrink: 0
+              }}>
+                <CheckCircle2 size={24} />
+              </div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
+                    {config.verified_name || 'Official WhatsApp Business'}
+                  </span>
+                  <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>
+                    META CONNECTED
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 3, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                  <span>Sender: <strong style={{ color: '#0f172a' }}>{config.sender_number || 'Official Route'}</strong></span>
+                  <span>Phone ID: <code style={{ fontFamily: 'var(--font-mono)', color: '#0f172a' }}>{config.phone_number_id}</code></span>
+                  {config.waba_id && <span>WABA ID: <code style={{ fontFamily: 'var(--font-mono)', color: '#0f172a' }}>{config.waba_id}</code></span>}
+                </div>
+              </div>
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
-                  {config.verified_name || 'Official WhatsApp Business'}
-                </span>
-                <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>
-                  META VERIFIED
-                </span>
-              </div>
-              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 3, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-                <span>Sender: <strong style={{ color: '#0f172a' }}>{config.sender_number || 'Official Route'}</strong></span>
-                <span>Phone ID: <code style={{ fontFamily: 'var(--font-mono)', color: '#0f172a' }}>{config.phone_number_id}</code></span>
-                {config.waba_id && <span>WABA ID: <code style={{ fontFamily: 'var(--font-mono)', color: '#0f172a' }}>{config.waba_id}</code></span>}
-              </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                onClick={fetchHealth}
+                disabled={loadingHealth}
+                className="btn btn-secondary"
+                title="Refresh Live Meta Account Health"
+                style={{ padding: '7px 12px', fontSize: '0.78rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <RefreshCw size={13} className={loadingHealth ? 'wa-spin' : ''} />
+                <span>{loadingHealth ? 'Checking...' : 'Refresh Status'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className="btn btn-secondary"
+                style={{ padding: '7px 14px', fontSize: '0.78rem', color: '#64748b' }}
+              >
+                <Unlink size={13} />
+                <span>Reconfigure</span>
+              </button>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleDisconnect}
-            className="btn btn-secondary"
-            style={{ padding: '7px 14px', fontSize: '0.78rem', color: '#64748b' }}
-          >
-            <Unlink size={13} />
-            <span>Reconfigure</span>
-          </button>
+          {/* 3-Column Enterprise Action Hub: Quality, Billing, Verification */}
+          <div style={{
+            marginTop: 14,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gap: 12
+          }}>
+            {/* Card 1: Live Quality & Health */}
+            <div style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: 14,
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.84rem', color: '#0f172a' }}>
+                    <Activity size={16} style={{ color: '#059669' }} />
+                    <span>Account Quality</span>
+                  </div>
+                  <span style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 6,
+                    background: healthData?.phone?.quality_rating === 'RED' ? '#fee2e2' : '#dcfce7',
+                    color: healthData?.phone?.quality_rating === 'RED' ? '#991b1b' : '#166534'
+                  }}>
+                    {healthData?.phone?.quality_rating === 'GREEN' ? '🟢 HIGH QUALITY' :
+                     healthData?.phone?.quality_rating === 'YELLOW' ? '🟡 MEDIUM' :
+                     healthData?.phone?.quality_rating === 'RED' ? '🔴 LOW' : '🟢 OPERATIONAL'}
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
+                  High-speed direct route via Meta Cloud API. No ban risk, zero third-party delays.
+                </p>
+              </div>
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.72rem', color: '#64748b' }}>
+                <span>Route Speed:</span>
+                <strong style={{ color: '#0f172a' }}>⚡ Direct High-Throughput</strong>
+              </div>
+            </div>
+
+            {/* Card 2: Meta Payment & Billing */}
+            <div style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: 14,
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.84rem', color: '#0f172a' }}>
+                    <CreditCard size={16} style={{ color: '#0284c7' }} />
+                    <span>Meta Direct Billing</span>
+                  </div>
+                  <span style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 6,
+                    background: '#e0f2fe',
+                    color: '#0369a1'
+                  }}>
+                    CREDIT CARD
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
+                  Add or manage your payment method directly with Meta for official per-message conversation rates.
+                </p>
+              </div>
+              <a
+                href={healthData?.direct_links?.billing || `https://business.facebook.com/billing_hub/payment_methods${config.waba_id ? `?asset_id=${config.waba_id}` : ''}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  marginTop: 12,
+                  padding: '7px 12px',
+                  fontSize: '0.76rem',
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  background: '#0284c7',
+                  color: '#ffffff',
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6
+                }}
+              >
+                <CreditCard size={13} />
+                <span>Add / Manage Payment Card</span>
+                <ExternalLink size={11} />
+              </a>
+            </div>
+
+            {/* Card 3: Messaging Quota & Business Verification */}
+            <div style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: 14,
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between'
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.84rem', color: '#0f172a' }}>
+                    <Building2 size={16} style={{ color: '#7c3aed' }} />
+                    <span>Daily Quota & Verification</span>
+                  </div>
+                  <span style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: 6,
+                    background: '#ede9fe',
+                    color: '#6d28d9'
+                  }}>
+                    TIER 250 (ACTIVE)
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
+                  Send up to 250 unique chats daily with zero paperwork. To upgrade to 1,000+ or Unlimited daily volume, verify business.
+                </p>
+              </div>
+              <a
+                href={healthData?.direct_links?.verification || "https://business.facebook.com/settings/security"}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  marginTop: 12,
+                  padding: '7px 12px',
+                  fontSize: '0.76rem',
+                  fontWeight: 600,
+                  borderRadius: 8,
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  color: '#334155',
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6
+                }}
+              >
+                <Building2 size={13} style={{ color: '#7c3aed' }} />
+                <span>Upgrade Limit (Verify Business)</span>
+                <ExternalLink size={11} />
+              </a>
+            </div>
+          </div>
         </div>
       ) : (
         /* ─── DISCONNECTED STATE: MODERN 1-CLICK POPUP OR MANUAL KEYS ───────── */
@@ -471,11 +678,14 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                 </svg>
               </div>
 
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: 20, fontSize: '0.72rem', fontWeight: 700, marginBottom: 8 }}>
+                <span>✨ Dual-Mode (Coexistence Active)</span>
+              </div>
               <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginBottom: 4 }}>
-                Connect with Facebook &amp; WhatsApp in 2 Minutes
+                Connect WhatsApp Business in Coexistence Mode
               </h4>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 520, margin: '0 auto 20px', lineHeight: 1.5 }}>
-                Click below to launch official Meta popup dialog. Login to your Facebook account, select your business, verify OTP on your phone, and your account connects instantly without manual copy-pasting.
+              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 540, margin: '0 auto 20px', lineHeight: 1.5 }}>
+                Use your active number on <strong>both the WhatsApp Business Mobile App and this Cloud API platform simultaneously</strong>. Login with Facebook, select your business, verify OTP, and you are ready!
               </p>
 
               {/* Steps pills */}

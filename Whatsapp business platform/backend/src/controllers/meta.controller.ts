@@ -5,12 +5,14 @@ import { configManager } from '../config/configManager';
 import {
   getMetaConfig,
   verifyMetaCredentials,
+  registerPhoneNumber,
   exchangeEmbeddedSignupCode,
   fetchMetaTemplates,
   createMetaTemplate,
   deleteMetaTemplate,
   getSampleMediaHeaderHandle,
-  checkMarketingMessagesEligibility
+  checkMarketingMessagesEligibility,
+  getAccountHealth
 } from '../services/metaCloudApi.service';
 
 export async function getConfig(req: AuthenticatedRequest, res: Response) {
@@ -68,6 +70,9 @@ export async function saveConfig(req: AuthenticatedRequest, res: Response) {
         error: `Meta Verification Failed: ${verifyResult.error || 'Invalid credentials'}`
       });
     }
+
+    // 1b. Ensure Phone Number is registered on Cloud API (prevents #133010)
+    await registerPhoneNumber(cleanPhoneId, cleanToken, req.body?.pin);
 
     const verifiedName = verifyResult.verified_name || cleanSender || 'Verified WhatsApp Business';
 
@@ -128,6 +133,27 @@ export async function saveConfig(req: AuthenticatedRequest, res: Response) {
   }
 }
 
+export async function registerConnectedPhone(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const config = await getMetaConfig(user.id);
+    if (!config) {
+      return res.status(400).json({ error: 'No connected WhatsApp Business configuration found.' });
+    }
+
+    const result = await registerPhoneNumber(config.phone_number_id, config.access_token, req.body?.pin);
+    if (!result.success) {
+      return res.status(400).json({ error: result.error || 'Phone registration failed' });
+    }
+
+    return res.json({ success: true, message: 'Phone number registered on Meta Cloud API!' });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to register phone number' });
+  }
+}
+
 /**
  * Get Public Parameters needed for Meta 1-Click Embedded Signup Popup
  */
@@ -136,7 +162,7 @@ export async function getEmbeddedConfig(req: AuthenticatedRequest, res: Response
     const cfg = configManager.getConfig();
     const appId = (cfg.META_APP_ID || process.env.META_APP_ID || '').trim();
     const configId = (cfg.META_CONFIG_ID || process.env.META_CONFIG_ID || '').trim();
-    const version = (cfg.WA_BUSINESS_VERSION || 'v20.0').trim();
+    const version = (cfg.WA_BUSINESS_VERSION || 'v21.0').trim();
 
     return res.json({
       configured: Boolean(appId && configId),
@@ -491,6 +517,18 @@ export async function getEligibility(req: AuthenticatedRequest, res: Response) {
     return res.json(result);
   } catch (error: any) {
     return res.json({ is_eligible: false, is_onboarded: false, error: error.message });
+  }
+}
+
+export async function getAccountHealthStatus(req: AuthenticatedRequest, res: Response) {
+  try {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const health = await getAccountHealth(user.id);
+    return res.json(health);
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to fetch account health' });
   }
 }
 

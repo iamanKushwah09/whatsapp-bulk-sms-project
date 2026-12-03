@@ -8,7 +8,8 @@ import { ContactsManager } from './components/ContactsManager';
 import { CampaignHistory } from './components/CampaignHistory';
 import { TemplateManager } from './components/TemplateManager';
 import { ErpIntegrationView } from './components/ErpIntegrationView';
-import { Sparkles, Users, History, Loader2, Layers, Laptop } from 'lucide-react';
+import { LiveInboxView } from './components/LiveInboxView';
+import { Sparkles, Users, History, Loader2, Layers, Laptop, MessageSquare } from 'lucide-react';
 import api from './services/api';
 
 export const App: React.FC = () => {
@@ -25,7 +26,7 @@ export const App: React.FC = () => {
   const [license, setLicense] = useState<any>(null);
 
   // Navigation Tab
-  const [activeTab, setActiveTab] = useState<'campaign' | 'templates' | 'contacts' | 'history' | 'erp'>('erp');
+  const [activeTab, setActiveTab] = useState<'inbox' | 'campaign' | 'templates' | 'contacts' | 'history' | 'erp'>('inbox');
 
   const checkStatus = async () => {
     try {
@@ -140,6 +141,21 @@ export const App: React.FC = () => {
         <div className="tabs-nav" style={{ marginBottom: 16 }}>
           <button
             type="button"
+            className={`tab-btn ${activeTab === 'inbox' ? 'active' : ''}`}
+            onClick={() => setActiveTab('inbox')}
+            style={{
+              background: activeTab === 'inbox' ? 'rgba(5, 150, 105, 0.1)' : undefined,
+              color: activeTab === 'inbox' ? '#059669' : undefined,
+              borderColor: activeTab === 'inbox' ? '#059669' : undefined,
+              fontWeight: 700
+            }}
+          >
+            <MessageSquare size={16} />
+            <span>Live Inbox</span>
+          </button>
+
+          <button
+            type="button"
             className={`tab-btn ${activeTab === 'erp' ? 'active' : ''}`}
             onClick={() => setActiveTab('erp')}
             style={{
@@ -191,6 +207,10 @@ export const App: React.FC = () => {
         </div>
 
         {/* Tab Content */}
+        {activeTab === 'inbox' && (
+          <LiveInboxView />
+        )}
+
         {activeTab === 'erp' && (
           <ErpIntegrationView user={user} license={license} />
         )}

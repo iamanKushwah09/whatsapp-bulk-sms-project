@@ -11,6 +11,7 @@ import { handleMessageRider } from './controllers/erp.controller';
 import { initDatabaseSchema } from './db/schema';
 import { loadLicenseFromDb, startHourlyHeartbeat } from './services/phoneHome.service';
 import { configManager } from './config/configManager';
+import { initSocketServer } from './services/socket.service';
 
 dotenv.config();
 
@@ -162,6 +163,7 @@ async function startServer() {
 
     // 4. Start HTTP Server with Automatic Port Fallback
     const { server, port: actualPort } = await startServerOnAvailablePort(app, DEFAULT_PORT, HOST);
+    initSocketServer(server);
     configManager.updateConfig({ PORT: actualPort }, false);
 
     const displayHost = HOST === '0.0.0.0' ? 'localhost' : HOST;

@@ -40,7 +40,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
     DB_PASSWORD: '',
     DB_NAME: 'wa_cloud_standalone',
     WA_BUSINESS_URL: 'https://graph.facebook.com',
-    WA_BUSINESS_VERSION: 'v20.0',
+    WA_BUSINESS_VERSION: 'v21.0',
     WEBHOOK_VERIFY_TOKEN: 'wa_cloud_webhook_verify_token_2026',
     META_APP_ID: '',
     META_APP_SECRET: '',
