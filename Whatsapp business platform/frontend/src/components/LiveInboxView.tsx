@@ -16,7 +16,8 @@ import {
   X,
   Loader2,
   Sparkles,
-  Download
+  Download,
+  ArrowLeft
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -409,6 +410,7 @@ export const LiveInboxView: React.FC = () => {
 
   return (
     <div
+      className={`live-inbox-shell ${activeConv ? 'has-active-chat' : ''}`}
       style={{
         display: 'grid',
         gridTemplateColumns: '330px 1fr',
@@ -422,7 +424,7 @@ export const LiveInboxView: React.FC = () => {
       }}
     >
       {/* LEFT SIDEBAR: CONVERSATIONS */}
-      <div style={{ borderRight: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', background: '#f8fafc' }}>
+      <div className="live-inbox-sidebar" style={{ borderRight: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', background: '#f8fafc', minHeight: 0 }}>
         <div style={{ padding: '14px 16px', borderBottom: '1px solid #e2e8f0', background: '#ffffff' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -604,6 +606,7 @@ export const LiveInboxView: React.FC = () => {
       {/* RIGHT PANE: ACTIVE CHAT */}
       {!activeConv ? (
         <div
+          className="live-inbox-chat"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -625,23 +628,47 @@ export const LiveInboxView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: '#efeae2' }}>
+        <div className="live-inbox-chat" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: '#efeae2', minHeight: 0 }}>
           {/* Chat Header */}
           <div
             style={{
-              padding: '12px 18px',
+              padding: '12px 16px',
               background: '#ffffff',
               borderBottom: '1px solid #e2e8f0',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between'
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap'
             }}
           >
-            <div>
-              <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>
-                {activeConv.customer_name || `+${activeConv.customer_phone}`}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className="live-inbox-back-btn"
+                onClick={() => setSelectedId(null)}
+                style={{
+                  display: 'none',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  border: '1px solid #e2e8f0',
+                  background: '#f8fafc',
+                  color: '#0f172a',
+                  cursor: 'pointer'
+                }}
+                title="Back to chats"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>
+                  {activeConv.customer_name || `+${activeConv.customer_phone}`}
+                </div>
+                <div style={{ fontSize: '0.76rem', color: '#64748b' }}>+{activeConv.customer_phone}</div>
               </div>
-              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>+{activeConv.customer_phone}</div>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

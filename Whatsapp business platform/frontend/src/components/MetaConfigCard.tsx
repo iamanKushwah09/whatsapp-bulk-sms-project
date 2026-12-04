@@ -685,39 +685,12 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                 </svg>
               </div>
 
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: 20, fontSize: '0.72rem', fontWeight: 700, marginBottom: 8 }}>
-                <span>✨ Dual-Mode (Coexistence Active)</span>
-              </div>
-              <h4 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginBottom: 4 }}>
-                Connect WhatsApp Business in Coexistence Mode
+              <h4 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginBottom: 6, letterSpacing: '-0.015em' }}>
+                Connect Your WhatsApp Business Account
               </h4>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', maxWidth: 540, margin: '0 auto 20px', lineHeight: 1.5 }}>
-                Use your active number on <strong>both the WhatsApp Business Mobile App and this Cloud API platform simultaneously</strong>. Login with Facebook, select your business, verify OTP, and you are ready!
+              <p style={{ fontSize: '0.84rem', color: '#64748b', maxWidth: 460, margin: '0 auto 22px', lineHeight: 1.5 }}>
+                Official Meta Cloud API onboarding — link your business number securely in seconds.
               </p>
-
-              {/* Steps pills */}
-              <div style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: 16,
-                flexWrap: 'wrap',
-                marginBottom: 24,
-                fontSize: '0.74rem',
-                color: '#475569'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>1</span>
-                  <span>Login with Facebook</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>2</span>
-                  <span>Select Business Profile</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#ffffff', padding: '6px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                  <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#1877f2', color: '#ffffff', fontSize: '0.65rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>3</span>
-                  <span>Verify Phone OTP &bull; Done</span>
-                </div>
-              </div>
 
               {/* Launch Button */}
               <button
