@@ -484,7 +484,7 @@ export async function handleMessageRider(req: Request, res: Response) {
 
     if (sendResult.success) {
       // Deduct quota
-      await deductSmsQuota(1);
+      await deductSmsQuota(1, metaConfig?.user_id);
 
       // Log in DB for UI Dashboard audit trail
       await logErpMessage({

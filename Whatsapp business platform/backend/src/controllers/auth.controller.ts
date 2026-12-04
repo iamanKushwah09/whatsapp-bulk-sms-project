@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { getDbPool, isFallback, memoryDb } from '../db/connection';
-import { getActiveLicense } from '../services/phoneHome.service';
+import { getActiveLicense, loadUserLicenseFromDb } from '../services/phoneHome.service';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { generateAndSendOtp, verifyOtpAndResetPassword } from '../services/otp.service';
 
@@ -53,7 +53,8 @@ export async function login(req: Request, res: Response) {
       { expiresIn: '365d' }
     );
 
-    const license = getActiveLicense();
+    await loadUserLicenseFromDb(user.id);
+    const license = getActiveLicense(user.id);
 
     return res.json({
       message: 'Logged in successfully',
@@ -181,7 +182,8 @@ export async function getProfile(req: AuthenticatedRequest, res: Response) {
     const user = req.user;
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
-    const license = getActiveLicense();
+    await loadUserLicenseFromDb(user.id);
+    const license = getActiveLicense(user.id);
 
     return res.json({
       user,

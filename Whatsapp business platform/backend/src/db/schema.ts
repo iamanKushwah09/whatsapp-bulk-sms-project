@@ -131,6 +131,21 @@ export async function initDatabaseSchema() {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
           );
 
+          CREATE TABLE IF NOT EXISTS user_licenses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            license_id TEXT NOT NULL,
+            license_key TEXT NOT NULL,
+            admin_email TEXT,
+            admin_name TEXT,
+            sms_quota_total INTEGER DEFAULT 0,
+            sms_quota_used INTEGER DEFAULT 0,
+            expires_at TEXT,
+            status TEXT DEFAULT 'unverified',
+            last_successful_sync_at TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+          );
+
           CREATE INDEX IF NOT EXISTS idx_contacts_user_group ON contacts (user_id, group_id);
           CREATE INDEX IF NOT EXISTS idx_campaigns_user ON campaigns (user_id);
           CREATE INDEX IF NOT EXISTS idx_logs_campaign ON campaign_logs (campaign_id);
@@ -288,6 +303,23 @@ export async function initDatabaseSchema() {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_msg_conv_ts (conversation_id, timestamp_ms),
         INDEX idx_msg_meta_id (meta_message_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS user_licenses (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL UNIQUE,
+        license_id VARCHAR(100) NOT NULL,
+        license_key TEXT NOT NULL,
+        admin_email VARCHAR(255),
+        admin_name VARCHAR(255),
+        sms_quota_total INT DEFAULT 0,
+        sms_quota_used INT DEFAULT 0,
+        expires_at DATETIME NULL,
+        status VARCHAR(50) DEFAULT 'unverified',
+        last_successful_sync_at DATETIME NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
