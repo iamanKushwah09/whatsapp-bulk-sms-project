@@ -793,6 +793,8 @@ export async function getAccountHealth(userId: number): Promise<{
     throughput_level?: string;
   };
   waba_id?: string;
+  business_verification_status?: string;
+  account_review_status?: string;
   messaging_tier?: string;
   tier_limit_label?: string;
   direct_links?: {
@@ -808,7 +810,7 @@ export async function getAccountHealth(userId: number): Promise<{
   }
 
   try {
-    const url = `${getGraphUrl()}/${cfg.phone_number_id}?fields=id,verified_name,display_phone_number,quality_rating,code_verification_status,status,throughput`;
+    const url = `${getGraphUrl()}/${cfg.phone_number_id}?fields=id,verified_name,display_phone_number,quality_rating,code_verification_status,status,throughput,messaging_limit_tier`;
     const res = await axios.get(url, {
       headers: { Authorization: `Bearer ${cfg.access_token}` },
       timeout: 10000
@@ -816,6 +818,28 @@ export async function getAccountHealth(userId: number): Promise<{
 
     const phoneData = res.data || {};
     const wabaId = cfg.waba_id || '';
+
+    let businessVerificationStatus = 'not_verified';
+    let accountReviewStatus = 'UNKNOWN';
+    if (wabaId) {
+      try {
+        const wabaRes = await axios.get(
+          `${getGraphUrl()}/${wabaId}?fields=business_verification_status,account_review_status`,
+          { headers: { Authorization: `Bearer ${cfg.access_token}` }, timeout: 8000 }
+        );
+        businessVerificationStatus = wabaRes.data?.business_verification_status || 'not_verified';
+        accountReviewStatus = wabaRes.data?.account_review_status || 'UNKNOWN';
+      } catch {}
+    }
+
+    const tier = phoneData.messaging_limit_tier || 'TIER_250';
+    const tierLabels: Record<string, string> = {
+      TIER_250: '250 Unique Contacts / 24 Hours',
+      TIER_1K: '1,000 Unique Contacts / 24 Hours',
+      TIER_10K: '10,000 Unique Contacts / 24 Hours',
+      TIER_100K: '100,000 Unique Contacts / 24 Hours',
+      TIER_UNLIMITED: 'Unlimited Contacts / 24 Hours'
+    };
 
     return {
       connected: true,
@@ -829,8 +853,10 @@ export async function getAccountHealth(userId: number): Promise<{
         throughput_level: phoneData.throughput?.level || 'STANDARD'
       },
       waba_id: wabaId,
-      messaging_tier: 'TIER_250',
-      tier_limit_label: '250 Unique Contacts / 24 Hours',
+      business_verification_status: businessVerificationStatus,
+      account_review_status: accountReviewStatus,
+      messaging_tier: tier,
+      tier_limit_label: tierLabels[tier] || '250 Unique Contacts / 24 Hours',
       direct_links: {
         billing: wabaId
           ? `https://business.facebook.com/billing_hub/payment_methods?asset_id=${wabaId}`
