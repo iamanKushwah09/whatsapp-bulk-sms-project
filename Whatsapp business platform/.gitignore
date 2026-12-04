@@ -6,8 +6,11 @@ backend/node_modules.zip
 
 # Environment & Local Secrets
 .env
+.env.*
 backend/.env
+backend/.env.*
 frontend/.env
+frontend/.env.*
 *.local
 
 # Local Databases & Runtime

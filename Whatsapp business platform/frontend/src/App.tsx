@@ -103,9 +103,10 @@ export const App: React.FC = () => {
     );
   }
 
-  // 1. If not authenticated
+  // 1. If not authenticated -> always show LoginView by default (any device can log in directly).
+  // New clients can click "Activate with License Key" on LoginView to open ActivationView.
   if (!token) {
-    if (showActivation || !isActivated) {
+    if (showActivation) {
       return (
         <ActivationView
           onActivated={handleActivated}

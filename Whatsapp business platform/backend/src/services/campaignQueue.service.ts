@@ -58,7 +58,7 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
   } = params;
 
   // 1. Initial License & Quota Check
-  const licenseCheck = isLicenseOperational();
+  const licenseCheck = isLicenseOperational(userId);
   if (!licenseCheck.ok) {
     throw new Error(licenseCheck.reason || 'License validation failed. Cannot dispatch campaign.');
   }
@@ -137,7 +137,7 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
     }
 
     // Dynamic runtime license & quota check
-    const currentLicense = isLicenseOperational();
+    const currentLicense = isLicenseOperational(userId);
     if (!currentLicense.ok) {
       errors.push(`Stopped dispatching after ${sentCount} sent: ${currentLicense.reason}`);
       break;
@@ -201,7 +201,7 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
     if (sendResult.success) {
       sentCount++;
       // Deduct 1 SMS from local quota
-      await deductSmsQuota(1);
+      await deductSmsQuota(1, userId);
 
       // Log in DB
       try {
@@ -266,7 +266,7 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
   // 7. Instantly Sync SMS Usage to Super Admin
   if (sentCount > 0) {
     try {
-      await performPhoneHomeCheck();
+      await performPhoneHomeCheck(undefined, undefined, userId);
       console.log(`[CampaignQueue] Real-time Super Admin sync completed: ${sentCount} SMS reported.`);
     } catch (syncErr: any) {
       console.warn('[CampaignQueue] Real-time Super Admin sync error:', syncErr.message);

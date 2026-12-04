@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { isLicenseOperational } from '../services/phoneHome.service';
+import { isLicenseOperational, loadUserLicenseFromDb } from '../services/phoneHome.service';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -10,7 +10,7 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -27,8 +27,9 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
       name: decoded.name
     };
 
-    // Global License & Grace Period Check
-    const licenseCheck = isLicenseOperational();
+    // Ensure this user's license is loaded into memory & check operational status
+    await loadUserLicenseFromDb(decoded.id);
+    const licenseCheck = isLicenseOperational(decoded.id);
     if (!licenseCheck.ok) {
       return res.status(403).json({
         error: licenseCheck.reason,

@@ -416,8 +416,8 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                     color: healthData?.phone?.quality_rating === 'RED' ? '#991b1b' : '#166534'
                   }}>
                     {healthData?.phone?.quality_rating === 'GREEN' ? '🟢 HIGH QUALITY' :
-                     healthData?.phone?.quality_rating === 'YELLOW' ? '🟡 MEDIUM' :
-                     healthData?.phone?.quality_rating === 'RED' ? '🔴 LOW' : '🟢 OPERATIONAL'}
+                      healthData?.phone?.quality_rating === 'YELLOW' ? '🟡 MEDIUM' :
+                        healthData?.phone?.quality_rating === 'RED' ? '🔴 LOW' : '🟢 OPERATIONAL'}
                   </span>
                 </div>
                 <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
@@ -507,14 +507,21 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                     fontWeight: 700,
                     padding: '2px 7px',
                     borderRadius: 6,
-                    background: '#ede9fe',
-                    color: '#6d28d9'
+                    background: healthData?.business_verification_status === 'verified' ? '#dcfce7' : '#ede9fe',
+                    color: healthData?.business_verification_status === 'verified' ? '#166534' : '#6d28d9'
                   }}>
-                    TIER 250 (ACTIVE)
+                    {(healthData?.messaging_tier || 'TIER_250').replace('_', ' ')} • {
+                      healthData?.business_verification_status === 'verified' ? 'VERIFIED' :
+                      healthData?.business_verification_status === 'pending_submission' || healthData?.business_verification_status === 'in_review' ? 'IN REVIEW' :
+                      'UNVERIFIED'
+                    }
                   </span>
                 </div>
                 <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
-                  Send up to 250 unique chats daily with zero paperwork. To upgrade to 1,000+ or Unlimited daily volume, verify business.
+                  Limit: <strong>{healthData?.tier_limit_label || '250 Unique Contacts / 24 Hours'}</strong>.{' '}
+                  {healthData?.business_verification_status === 'verified'
+                    ? 'Business Verification is approved on Meta.'
+                    : 'Verify business in Meta Security Center to unlock 1,000+ or Unlimited daily volume.'}
                 </p>
               </div>
               <a

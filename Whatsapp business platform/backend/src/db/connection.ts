@@ -16,6 +16,7 @@ let fallbackActive = false;
 // In-Memory Fallback Store if both SQLite and MySQL fail
 export const memoryDb = {
   system_license_cache: [] as any[],
+  user_licenses: [] as any[],
   users: [] as any[],
   meta_configs: [] as any[],
   contact_groups: [] as any[],

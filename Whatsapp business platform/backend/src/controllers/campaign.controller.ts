@@ -10,8 +10,8 @@ export async function dispatchCampaign(req: AuthenticatedRequest, res: Response)
     const user = req.user;
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
-    // 1. Verify License Status
-    const licenseCheck = isLicenseOperational();
+    // 1. Verify User's License Status
+    const licenseCheck = isLicenseOperational(user.id);
     if (!licenseCheck.ok) {
       return res.status(403).json({ error: licenseCheck.reason, license_locked: true });
     }

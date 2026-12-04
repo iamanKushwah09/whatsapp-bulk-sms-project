@@ -23,11 +23,34 @@ export interface LicenseStatusInfo {
   grace_hours_remaining: number;
 }
 
+interface CachedUserLicense {
+  info: LicenseStatusInfo;
+  licenseKey: string;
+}
+
 let activeLicense: LicenseStatusInfo | null = null;
+const userLicenses = new Map<number, CachedUserLicense>();
 let syncIntervalTimer: NodeJS.Timeout | null = null;
 
+function rowToLicenseInfo(r: any): LicenseStatusInfo {
+  return {
+    valid: r.status === 'active' || r.status === 'grace_period',
+    status: r.status,
+    license_id: r.license_id,
+    admin_email: r.admin_email || '',
+    admin_name: r.admin_name || '',
+    sms_quota_total: Number(r.sms_quota_total) || 0,
+    sms_quota_used: Number(r.sms_quota_used) || 0,
+    expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
+    last_synced_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+    last_successful_sync_at: r.last_successful_sync_at ? new Date(r.last_successful_sync_at).toISOString() : new Date().toISOString(),
+    grace_period_active: r.status === 'grace_period',
+    grace_hours_remaining: 120
+  };
+}
+
 /**
- * Persist license state to local database
+ * Persist license state to legacy single-tenant table (id = 1)
  */
 async function persistLicenseToDb(license: LicenseStatusInfo, licenseKey: string) {
   try {
@@ -108,11 +131,130 @@ async function persistLicenseToDb(license: LicenseStatusInfo, licenseKey: string
 }
 
 /**
- * Load cached license state from local DB on startup
+ * Persist a specific user's license into the multi-tenant user_licenses table and memory map.
+ */
+export async function saveUserLicense(userId: number, license: LicenseStatusInfo, licenseKey: string): Promise<void> {
+  userLicenses.set(userId, { info: license, licenseKey });
+
+  try {
+    if (isFallback()) {
+      const idx = memoryDb.user_licenses.findIndex((u) => u.user_id === userId);
+      const row = { user_id: userId, ...license, license_key: licenseKey, updated_at: new Date().toISOString() };
+      if (idx >= 0) memoryDb.user_licenses[idx] = row;
+      else memoryDb.user_licenses.push(row);
+      return;
+    }
+
+    const pool = await getDbPool();
+    if (!pool) return;
+
+    const currentConfig = configManager.getConfig();
+    if (currentConfig.DB_ENGINE === 'sqlite') {
+      await pool.query(
+        `INSERT INTO user_licenses
+         (user_id, license_id, license_key, admin_email, admin_name, sms_quota_total, sms_quota_used, expires_at, status, last_successful_sync_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(user_id) DO UPDATE SET
+           license_id = excluded.license_id,
+           license_key = excluded.license_key,
+           admin_email = excluded.admin_email,
+           admin_name = excluded.admin_name,
+           sms_quota_total = excluded.sms_quota_total,
+           sms_quota_used = excluded.sms_quota_used,
+           expires_at = excluded.expires_at,
+           status = excluded.status,
+           last_successful_sync_at = excluded.last_successful_sync_at,
+           updated_at = datetime('now')`,
+        [
+          userId,
+          license.license_id,
+          licenseKey,
+          license.admin_email,
+          license.admin_name,
+          license.sms_quota_total,
+          license.sms_quota_used,
+          license.expires_at || null,
+          license.status,
+          license.last_successful_sync_at || null
+        ]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO user_licenses
+         (user_id, license_id, license_key, admin_email, admin_name, sms_quota_total, sms_quota_used, expires_at, status, last_successful_sync_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           license_id = VALUES(license_id),
+           license_key = VALUES(license_key),
+           admin_email = VALUES(admin_email),
+           admin_name = VALUES(admin_name),
+           sms_quota_total = VALUES(sms_quota_total),
+           sms_quota_used = VALUES(sms_quota_used),
+           expires_at = VALUES(expires_at),
+           status = VALUES(status),
+           last_successful_sync_at = VALUES(last_successful_sync_at),
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          userId,
+          license.license_id,
+          licenseKey,
+          license.admin_email,
+          license.admin_name,
+          license.sms_quota_total,
+          license.sms_quota_used,
+          license.expires_at ? new Date(license.expires_at) : null,
+          license.status,
+          license.last_successful_sync_at ? new Date(license.last_successful_sync_at) : null
+        ]
+      );
+    }
+  } catch (err: any) {
+    console.warn(`[PhoneHome] Failed to persist user ${userId} license:`, err.message);
+  }
+}
+
+/**
+ * Load a single user's cached license from DB into memory.
+ */
+export async function loadUserLicenseFromDb(userId: number): Promise<LicenseStatusInfo | null> {
+  const existing = userLicenses.get(userId);
+  if (existing) return existing.info;
+
+  try {
+    if (isFallback()) {
+      const rec = memoryDb.user_licenses.find((u) => u.user_id === userId);
+      if (rec) {
+        const info = rowToLicenseInfo(rec);
+        userLicenses.set(userId, { info, licenseKey: rec.license_key || '' });
+        return info;
+      }
+      return null;
+    }
+
+    const pool = await getDbPool();
+    if (!pool) return null;
+
+    const [rows]: any = await pool.query('SELECT * FROM user_licenses WHERE user_id = ? LIMIT 1', [userId]);
+    if (rows && rows.length > 0) {
+      const info = rowToLicenseInfo(rows[0]);
+      userLicenses.set(userId, { info, licenseKey: rows[0].license_key || '' });
+      return info;
+    }
+  } catch (err: any) {
+    console.warn(`[PhoneHome] Failed to load license for user ${userId}:`, err.message);
+  }
+  return null;
+}
+
+/**
+ * Load all cached user licenses + legacy license from local DB on startup
  */
 export async function loadLicenseFromDb(): Promise<LicenseStatusInfo | null> {
   try {
     if (isFallback()) {
+      for (const rec of memoryDb.user_licenses) {
+        userLicenses.set(rec.user_id, { info: rowToLicenseInfo(rec), licenseKey: rec.license_key || '' });
+      }
       const rec = memoryDb.system_license_cache?.[0];
       if (rec) {
         activeLicense = { ...rec };
@@ -124,28 +266,22 @@ export async function loadLicenseFromDb(): Promise<LicenseStatusInfo | null> {
     const pool = await getDbPool();
     if (!pool) return null;
 
+    const [userRows]: any = await pool.query('SELECT * FROM user_licenses');
+    if (Array.isArray(userRows)) {
+      for (const r of userRows) {
+        userLicenses.set(Number(r.user_id), { info: rowToLicenseInfo(r), licenseKey: r.license_key || '' });
+      }
+    }
+
     const [rows]: any = await pool.query('SELECT * FROM system_license_cache WHERE id = 1 LIMIT 1');
     if (rows && rows.length > 0) {
       const r = rows[0];
-      activeLicense = {
-        valid: r.status === 'active' || r.status === 'grace_period',
-        status: r.status,
-        license_id: r.license_id,
-        admin_email: r.admin_email || '',
-        admin_name: r.admin_name || '',
-        sms_quota_total: r.sms_quota_total || 0,
-        sms_quota_used: r.sms_quota_used || 0,
-        expires_at: r.expires_at ? new Date(r.expires_at).toISOString() : null,
-        last_synced_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
-        last_successful_sync_at: r.last_successful_sync_at ? new Date(r.last_successful_sync_at).toISOString() : new Date().toISOString(),
-        grace_period_active: r.status === 'grace_period',
-        grace_hours_remaining: 120
-      };
+      activeLicense = rowToLicenseInfo(r);
 
       if (!process.env.LICENSE_ID) process.env.LICENSE_ID = r.license_id;
       if (!process.env.LICENSE_KEY && r.license_key) process.env.LICENSE_KEY = r.license_key;
 
-      console.log(`[PhoneHome] Restored license cache from local DB (License: ${r.license_id}, Last Sync: ${activeLicense.last_successful_sync_at})`);
+      console.log(`[PhoneHome] Restored license cache from DB (${userLicenses.size} user licenses, legacy: ${r.license_id})`);
       return activeLicense;
     }
   } catch (err: any) {
@@ -155,47 +291,75 @@ export async function loadLicenseFromDb(): Promise<LicenseStatusInfo | null> {
 }
 
 /**
- * Ping Super Admin Central Server to verify and sync license details
+ * Ping Super Admin Central Server to verify and sync license details (supports per-user multi-tenant & legacy)
  */
-export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: string): Promise<LicenseStatusInfo | null> {
-  if (!activeLicense) {
+export async function performPhoneHomeCheck(
+  licenseId?: string,
+  licenseKey?: string,
+  userId?: number
+): Promise<LicenseStatusInfo | null> {
+  if (userId && !userLicenses.has(userId)) {
+    await loadUserLicenseFromDb(userId);
+  }
+  if (!userId && !activeLicense) {
     await loadLicenseFromDb();
   }
 
-  const targetLicenseId = licenseId || process.env.LICENSE_ID || activeLicense?.license_id;
-  const targetLicenseKey = licenseKey || process.env.LICENSE_KEY;
+  const cachedUser = userId ? userLicenses.get(userId) : undefined;
+  const currentLicInfo = cachedUser?.info || (!userId ? activeLicense : null);
+
+  const targetLicenseId = licenseId || cachedUser?.info.license_id || (!userId ? (process.env.LICENSE_ID || activeLicense?.license_id) : undefined);
+  const targetLicenseKey = licenseKey || cachedUser?.licenseKey || (!userId ? process.env.LICENSE_KEY : undefined);
 
   if (!targetLicenseId || !targetLicenseKey) {
-    console.warn('[PhoneHome] No license configured. Awaiting initial activation.');
+    if (!userId) console.warn('[PhoneHome] No license configured. Awaiting initial activation.');
     return null;
   }
 
-  // Count local total used SMS
-  let localSmsUsed = (activeLicense && activeLicense.license_id === targetLicenseId)
-    ? (activeLicense.sms_quota_used || 0)
+  // Count local total used SMS (scoped to userId when provided)
+  let localSmsUsed = (currentLicInfo && currentLicInfo.license_id === targetLicenseId)
+    ? (currentLicInfo.sms_quota_used || 0)
     : 0;
 
   try {
     if (isFallback()) {
-      const memCampaigns = memoryDb.campaigns.reduce((acc, c) => acc + (c.sent_count || 0), 0);
+      const memCampaigns = memoryDb.campaigns
+        .filter((c) => !userId || c.user_id === userId)
+        .reduce((acc, c) => acc + (c.sent_count || 0), 0);
       localSmsUsed = Math.max(localSmsUsed, memCampaigns);
     } else {
       const pool = await getDbPool();
       if (pool) {
-        const [rows]: any = await pool.query('SELECT SUM(sent_count) as total_sent FROM campaigns');
+        const [rows]: any = userId
+          ? await pool.query('SELECT SUM(sent_count) as total_sent FROM campaigns WHERE user_id = ?', [userId])
+          : await pool.query('SELECT SUM(sent_count) as total_sent FROM campaigns');
         if (rows && rows[0]?.total_sent !== null && rows[0]?.total_sent !== undefined) {
-          const dbSent = Number(rows[0].total_sent) || 0;
-          localSmsUsed = Math.max(localSmsUsed, dbSent);
+          localSmsUsed = Math.max(localSmsUsed, Number(rows[0].total_sent) || 0);
         }
-        const [logRows]: any = await pool.query("SELECT COUNT(*) as total_logs FROM campaign_logs WHERE message_status = 'sent'");
+
+        const [logRows]: any = userId
+          ? await pool.query(
+              "SELECT COUNT(*) as total_logs FROM campaign_logs l INNER JOIN campaigns c ON c.id = l.campaign_id WHERE c.user_id = ? AND l.message_status = 'sent'",
+              [userId]
+            )
+          : await pool.query("SELECT COUNT(*) as total_logs FROM campaign_logs WHERE message_status = 'sent'");
         if (logRows && logRows[0]?.total_logs !== null && logRows[0]?.total_logs !== undefined) {
-          const dbLogs = Number(logRows[0].total_logs) || 0;
-          localSmsUsed = Math.max(localSmsUsed, dbLogs);
+          localSmsUsed = Math.max(localSmsUsed, Number(logRows[0].total_logs) || 0);
         }
-        const [cacheRows]: any = await pool.query('SELECT license_id, sms_quota_used FROM system_license_cache WHERE id = 1');
-        if (cacheRows && cacheRows[0]?.sms_quota_used !== null && cacheRows[0]?.sms_quota_used !== undefined) {
-          if (!cacheRows[0].license_id || cacheRows[0].license_id === targetLicenseId) {
-            localSmsUsed = Math.max(localSmsUsed, Number(cacheRows[0].sms_quota_used));
+
+        if (userId) {
+          const [uRows]: any = await pool.query('SELECT license_id, sms_quota_used FROM user_licenses WHERE user_id = ?', [userId]);
+          if (uRows && uRows[0]?.sms_quota_used !== null && uRows[0]?.sms_quota_used !== undefined) {
+            if (!uRows[0].license_id || uRows[0].license_id === targetLicenseId) {
+              localSmsUsed = Math.max(localSmsUsed, Number(uRows[0].sms_quota_used));
+            }
+          }
+        } else {
+          const [cacheRows]: any = await pool.query('SELECT license_id, sms_quota_used FROM system_license_cache WHERE id = 1');
+          if (cacheRows && cacheRows[0]?.sms_quota_used !== null && cacheRows[0]?.sms_quota_used !== undefined) {
+            if (!cacheRows[0].license_id || cacheRows[0].license_id === targetLicenseId) {
+              localSmsUsed = Math.max(localSmsUsed, Number(cacheRows[0].sms_quota_used));
+            }
           }
         }
       }
@@ -223,12 +387,12 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
       const serverSmsUsed = Number(response.data.license?.sms_quota_used ?? response.data.sms_quota_used) || 0;
       const finalSmsUsed = Math.max(localSmsUsed, serverSmsUsed);
 
-      activeLicense = {
+      const updated: LicenseStatusInfo = {
         valid: true,
         status: response.data.status || 'active',
         license_id: response.data.license?.license_id || targetLicenseId,
-        admin_email: response.data.license?.admin_email || activeLicense?.admin_email || '',
-        admin_name: response.data.license?.admin_name || activeLicense?.admin_name || '',
+        admin_email: response.data.license?.admin_email || currentLicInfo?.admin_email || '',
+        admin_name: response.data.license?.admin_name || currentLicInfo?.admin_name || '',
         sms_quota_total: Number(response.data.license?.sms_quota_total) || 1000,
         sms_quota_used: finalSmsUsed,
         expires_at: response.data.license?.expires_at || null,
@@ -238,109 +402,104 @@ export async function performPhoneHomeCheck(licenseId?: string, licenseKey?: str
         grace_hours_remaining: getGracePeriodDays() * 24
       };
 
-      console.log(`[PhoneHome] License verified successfully with Super Admin! Total Quota: ${activeLicense.sms_quota_total}, Used: ${activeLicense.sms_quota_used}`);
-      await persistLicenseToDb(activeLicense, targetLicenseKey);
-      return activeLicense;
+      console.log(`[PhoneHome] License ${updated.license_id} verified! Quota: ${updated.sms_quota_used}/${updated.sms_quota_total}`);
+      if (userId) {
+        await saveUserLicense(userId, updated, targetLicenseKey);
+      } else {
+        activeLicense = updated;
+        await persistLicenseToDb(updated, targetLicenseKey);
+      }
+      return updated;
     } else {
-      // Super Admin explicitly rejected or revoked the license
       const reportedStatus = response.data?.status || 'revoked';
-      console.warn(`[PhoneHome] Super Admin rejected license: status=${reportedStatus}`);
+      console.warn(`[PhoneHome] Super Admin rejected license ${targetLicenseId}: status=${reportedStatus}`);
 
       const serverSmsUsed = Number(response.data?.license?.sms_quota_used ?? response.data?.sms_quota_used) || 0;
       const finalSmsUsed = Math.max(localSmsUsed, serverSmsUsed);
 
-      activeLicense = {
+      const rejected: LicenseStatusInfo = {
         valid: false,
         status: reportedStatus,
         license_id: targetLicenseId,
-        admin_email: response.data?.license?.admin_email || activeLicense?.admin_email || '',
-        admin_name: response.data?.license?.admin_name || activeLicense?.admin_name || '',
+        admin_email: response.data?.license?.admin_email || currentLicInfo?.admin_email || '',
+        admin_name: response.data?.license?.admin_name || currentLicInfo?.admin_name || '',
         sms_quota_total: 0,
         sms_quota_used: finalSmsUsed,
         expires_at: response.data?.license?.expires_at || null,
         last_synced_at: new Date().toISOString(),
-        last_successful_sync_at: activeLicense?.last_successful_sync_at || '',
+        last_successful_sync_at: currentLicInfo?.last_successful_sync_at || '',
         grace_period_active: false,
         grace_hours_remaining: 0
       };
 
-      await persistLicenseToDb(activeLicense, targetLicenseKey);
-      return activeLicense;
+      if (userId) {
+        await saveUserLicense(userId, rejected, targetLicenseKey);
+      } else {
+        activeLicense = rejected;
+        await persistLicenseToDb(rejected, targetLicenseKey);
+      }
+      return rejected;
     }
   } catch (error: any) {
-    // Super Admin Server Unreachable -> Trigger 5-Day Offline Grace Period
     console.warn(`[PhoneHome] Could not connect to Super Admin (${serverUrl}): ${error.message}. Checking offline grace period...`);
 
-    if (activeLicense && activeLicense.last_successful_sync_at) {
-      // Check if calendar expiration date has already passed
-      if (activeLicense.expires_at && new Date(activeLicense.expires_at).getTime() < Date.now()) {
-        activeLicense.valid = false;
-        activeLicense.status = 'expired';
-        activeLicense.grace_period_active = false;
-        activeLicense.grace_hours_remaining = 0;
-        console.warn(`[PhoneHome] License calendar expired on ${activeLicense.expires_at}. Operations locked.`);
-        return activeLicense;
+    if (currentLicInfo && currentLicInfo.last_successful_sync_at) {
+      if (currentLicInfo.expires_at && new Date(currentLicInfo.expires_at).getTime() < Date.now()) {
+        currentLicInfo.valid = false;
+        currentLicInfo.status = 'expired';
+        currentLicInfo.grace_period_active = false;
+        currentLicInfo.grace_hours_remaining = 0;
+        return currentLicInfo;
       }
 
-      const lastSyncTime = new Date(activeLicense.last_successful_sync_at).getTime();
+      const lastSyncTime = new Date(currentLicInfo.last_successful_sync_at).getTime();
       const elapsedMs = Date.now() - lastSyncTime;
 
       if (elapsedMs <= getGracePeriodMs()) {
-        // Within Configured Grace Period -> Operations remain active!
-        const remainingMs = getGracePeriodMs() - elapsedMs;
-        const remainingHours = Math.max(0, Math.floor(remainingMs / (1000 * 60 * 60)));
-        const remainingDays = (remainingHours / 24).toFixed(1);
-
-        activeLicense.valid = true;
-        activeLicense.status = 'grace_period';
-        activeLicense.grace_period_active = true;
-        activeLicense.grace_hours_remaining = remainingHours;
-
-        console.warn(`[PhoneHome] 5-DAY GRACE PERIOD ACTIVE: ${remainingDays} days (${remainingHours} hours) remaining. Operations continue uninterrupted.`);
+        const remainingHours = Math.max(0, Math.floor((getGracePeriodMs() - elapsedMs) / (1000 * 60 * 60)));
+        currentLicInfo.valid = true;
+        currentLicInfo.status = 'grace_period';
+        currentLicInfo.grace_period_active = true;
+        currentLicInfo.grace_hours_remaining = remainingHours;
       } else {
-        // Beyond 5 Days without reaching Super Admin -> Lock all messaging operations!
-        activeLicense.valid = false;
-        activeLicense.status = 'grace_expired';
-        activeLicense.grace_period_active = false;
-        activeLicense.grace_hours_remaining = 0;
-
-        console.error(`[PhoneHome] 5-DAY GRACE PERIOD EXPIRED! Cannot contact Super Admin for over 5 days. Messaging operations BLOCKED.`);
+        currentLicInfo.valid = false;
+        currentLicInfo.status = 'grace_expired';
+        currentLicInfo.grace_period_active = false;
+        currentLicInfo.grace_hours_remaining = 0;
       }
-    } else {
-      console.warn('[PhoneHome] Super Admin unreachable and no previous sync history found.');
     }
 
-    return activeLicense;
+    return currentLicInfo;
   }
 }
 
 /**
- * Check if the license is currently operational (either active or within 5-day grace period, not expired/revoked)
+ * Check if a user's (or legacy global) license is currently operational
  */
-export function isLicenseOperational(): { ok: boolean; reason?: string } {
-  if (!activeLicense) {
-    return { ok: false, reason: 'System not activated. Please provide a valid License Key from Super Admin.' };
+export function isLicenseOperational(userId?: number): { ok: boolean; reason?: string } {
+  const lic = getActiveLicense(userId);
+  if (!lic) {
+    return { ok: false, reason: 'Account not activated. Please activate with your License Key from Super Admin.' };
   }
 
-  if (activeLicense.status === 'revoked') {
+  if (lic.status === 'revoked') {
     return { ok: false, reason: 'License has been revoked by Super Admin.' };
   }
 
-  if (activeLicense.status === 'expired') {
-    return { ok: false, reason: `License expired on ${activeLicense.expires_at ? new Date(activeLicense.expires_at).toLocaleDateString() : 'N/A'}. Please contact Super Admin to renew.` };
+  if (lic.status === 'expired') {
+    return { ok: false, reason: `License expired on ${lic.expires_at ? new Date(lic.expires_at).toLocaleDateString() : 'N/A'}. Please contact Super Admin to renew.` };
   }
 
-  if (activeLicense.status === 'grace_expired') {
-    return { ok: false, reason: 'License server unreachable for more than 5 days. Grace period expired. Please connect to Super Admin network.' };
+  if (lic.status === 'grace_expired') {
+    return { ok: false, reason: 'License server unreachable for more than 5 days. Grace period expired.' };
   }
 
-  if (!activeLicense.valid) {
-    return { ok: false, reason: `License status is ${activeLicense.status}. Operations blocked.` };
+  if (!lic.valid) {
+    return { ok: false, reason: `License status is ${lic.status}. Operations blocked.` };
   }
 
-  // Quota check
-  if (activeLicense.sms_quota_total > 0 && activeLicense.sms_quota_used >= activeLicense.sms_quota_total) {
-    return { ok: false, reason: `SMS Quota Exhausted (${activeLicense.sms_quota_used}/${activeLicense.sms_quota_total}). Please contact Super Admin to add more SMS credits.` };
+  if (lic.sms_quota_total > 0 && lic.sms_quota_used >= lic.sms_quota_total) {
+    return { ok: false, reason: `SMS Quota Exhausted (${lic.sms_quota_used}/${lic.sms_quota_total}). Please contact Super Admin to add more SMS credits.` };
   }
 
   return { ok: true };
@@ -349,31 +508,40 @@ export function isLicenseOperational(): { ok: boolean; reason?: string } {
 /**
  * Deduct SMS quota after sending messages & immediately sync with Super Admin
  */
-export async function deductSmsQuota(count: number = 1) {
-  if (!activeLicense) return;
-  activeLicense.sms_quota_used += count;
+export async function deductSmsQuota(count: number = 1, userId?: number) {
+  const cachedUser = userId ? userLicenses.get(userId) : undefined;
+  const target = cachedUser?.info || activeLicense;
+  if (!target) return;
+
+  target.sms_quota_used += count;
 
   try {
     if (!isFallback()) {
       const pool = await getDbPool();
       if (pool) {
-        await pool.query('UPDATE system_license_cache SET sms_quota_used = ? WHERE id = 1', [activeLicense.sms_quota_used]);
+        if (cachedUser && userId) {
+          await pool.query('UPDATE user_licenses SET sms_quota_used = ? WHERE user_id = ?', [target.sms_quota_used, userId]);
+        } else {
+          await pool.query('UPDATE system_license_cache SET sms_quota_used = ? WHERE id = 1', [target.sms_quota_used]);
+        }
       }
     }
   } catch (err: any) {
     console.warn('[PhoneHome] Failed to update sms_quota_used in DB:', err.message);
   }
 
-  // Real-time instantaneous sync with Super Admin
-  performPhoneHomeCheck().catch(err => {
+  performPhoneHomeCheck(undefined, undefined, cachedUser ? userId : undefined).catch(err => {
     console.warn('[PhoneHome] Immediate background sync error:', err.message);
   });
 }
 
 /**
- * Get current active license status
+ * Get active license status for a specific user (with legacy fallback)
  */
-export function getActiveLicense(): LicenseStatusInfo | null {
+export function getActiveLicense(userId?: number): LicenseStatusInfo | null {
+  if (userId && userLicenses.has(userId)) {
+    return userLicenses.get(userId)!.info;
+  }
   return activeLicense;
 }
 
@@ -383,18 +551,27 @@ export function getActiveLicense(): LicenseStatusInfo | null {
 export function startHourlyHeartbeat() {
   if (syncIntervalTimer) clearInterval(syncIntervalTimer);
 
-  // Run initial sync after 3 seconds
-  setTimeout(() => {
-    performPhoneHomeCheck().catch(err => console.error('[PhoneHome] Initial sync error:', err.message));
-  }, 3000);
+  const syncAll = async () => {
+    if (userLicenses.size > 0) {
+      for (const uid of userLicenses.keys()) {
+        await performPhoneHomeCheck(undefined, undefined, uid).catch((err) =>
+          console.error(`[PhoneHome] Sync error for user ${uid}:`, err.message)
+        );
+      }
+    } else {
+      await performPhoneHomeCheck().catch((err) =>
+        console.error('[PhoneHome] Sync error:', err.message)
+      );
+    }
+  };
 
-  // Repeat every 1 hour (60 * 60 * 1000 ms)
+  setTimeout(() => { syncAll(); }, 3000);
+
   const ONE_HOUR_MS = 60 * 60 * 1000;
   syncIntervalTimer = setInterval(() => {
     console.log('[PhoneHome] Scheduled 1-Hour Ping to Super Admin triggered.');
-    performPhoneHomeCheck().catch(err => console.error('[PhoneHome] 1-hour ping error:', err.message));
+    syncAll();
   }, ONE_HOUR_MS);
 
   console.log('[PhoneHome] Hourly heartbeat scheduler started (pings Super Admin every 60 minutes).');
 }
-
