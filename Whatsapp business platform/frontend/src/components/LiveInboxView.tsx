@@ -910,7 +910,7 @@ export const LiveInboxView: React.FC = () => {
           <form
             onSubmit={handleStartNewChat}
             style={{
-              width: 380,
+              width: 'min(380px, 92vw)',
               background: '#ffffff',
               borderRadius: 14,
               padding: 20,
@@ -973,7 +973,7 @@ export const LiveInboxView: React.FC = () => {
         >
           <div
             style={{
-              width: 460,
+              width: 'min(460px, 92vw)',
               maxHeight: '75vh',
               background: '#ffffff',
               borderRadius: 14,

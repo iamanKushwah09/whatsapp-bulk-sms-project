@@ -512,8 +512,8 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                   }}>
                     {(healthData?.messaging_tier || 'TIER_250').replace('_', ' ')} • {
                       healthData?.business_verification_status === 'verified' ? 'VERIFIED' :
-                      healthData?.business_verification_status === 'pending_submission' || healthData?.business_verification_status === 'in_review' ? 'IN REVIEW' :
-                      'UNVERIFIED'
+                        healthData?.business_verification_status === 'pending_submission' || healthData?.business_verification_status === 'in_review' ? 'IN REVIEW' :
+                          'UNVERIFIED'
                     }
                   </span>
                 </div>

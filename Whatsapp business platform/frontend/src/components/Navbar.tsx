@@ -88,11 +88,11 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
     <>
       <header className="navbar" style={{ flexWrap: 'wrap', gap: 12 }}>
         {/* Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div className="navbar-brand" style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <div style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
+            width: 38,
+            height: 38,
+            borderRadius: 11,
             background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
             color: '#ffffff',
             display: 'flex',
@@ -101,18 +101,18 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             boxShadow: '0 4px 12px rgba(5, 150, 105, 0.35)',
             flexShrink: 0
           }}>
-            <MessageSquare size={20} fill="currentColor" strokeWidth={1.5} />
+            <MessageSquare size={19} fill="currentColor" strokeWidth={1.5} />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{
               fontWeight: 800,
-              fontSize: '1.02rem',
+              fontSize: '0.98rem',
               color: '#0f172a',
               letterSpacing: '-0.025em',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              whiteSpace: 'nowrap'
+              flexWrap: 'wrap'
             }}>
               <span>WhatsApp Business SMS</span>
               <span style={{
@@ -127,14 +127,14 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
                 PRO
               </span>
             </div>
-            <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 500 }}>
               Meta Official Cloud API Suite
             </div>
           </div>
         </div>
 
         {/* Middle Status & Quota */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', flexShrink: 0 }}>
+        <div className="navbar-middle" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {/* License Pill */}
           {isGraceExpired ? (
             <div className="badge badge-red" title="Unreachable for 5+ days. Operations blocked.">
@@ -198,8 +198,8 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
         </div>
 
         {/* Right User & Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+        <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="navbar-user-info" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
               {user?.name || 'Authorized User'}
             </div>
