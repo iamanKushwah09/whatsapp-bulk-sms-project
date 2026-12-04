@@ -86,12 +86,12 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
 
   return (
     <>
-      <header className="navbar">
+      <header className="navbar" style={{ flexWrap: 'wrap', gap: 12 }}>
         {/* Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <div style={{
-            width: 42,
-            height: 42,
+            width: 40,
+            height: 40,
             borderRadius: 12,
             background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)',
             color: '#ffffff',
@@ -101,39 +101,40 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             boxShadow: '0 4px 12px rgba(5, 150, 105, 0.35)',
             flexShrink: 0
           }}>
-            <MessageSquare size={22} fill="currentColor" strokeWidth={1.5} />
+            <MessageSquare size={20} fill="currentColor" strokeWidth={1.5} />
           </div>
           <div>
             <div style={{
               fontWeight: 800,
-              fontSize: '1.08rem',
+              fontSize: '1.02rem',
               color: '#0f172a',
               letterSpacing: '-0.025em',
               display: 'flex',
               alignItems: 'center',
-              gap: 8
+              gap: 6,
+              whiteSpace: 'nowrap'
             }}>
               <span>WhatsApp Business SMS</span>
               <span style={{
-                fontSize: '0.66rem',
+                fontSize: '0.64rem',
                 fontWeight: 700,
                 background: '#ecfdf5',
                 color: '#059669',
-                padding: '2px 7px',
+                padding: '2px 6px',
                 borderRadius: 6,
                 border: '1px solid #a7f3d0'
               }}>
                 PRO
               </span>
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 500 }}>
+            <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>
               Meta Official Cloud API Suite
             </div>
           </div>
         </div>
 
         {/* Middle Status & Quota */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', flexShrink: 0 }}>
           {/* License Pill */}
           {isGraceExpired ? (
             <div className="badge badge-red" title="Unreachable for 5+ days. Operations blocked.">
@@ -160,13 +161,14 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
           {/* SMS Quota Bar */}
           <div style={{
             background: 'var(--bg-surface-raised)',
-            padding: '6px 14px',
-            borderRadius: 12,
+            padding: '6px 12px',
+            borderRadius: 10,
             border: '1px solid var(--border-color)',
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
-            fontSize: '0.8rem'
+            gap: 6,
+            fontSize: '0.78rem',
+            whiteSpace: 'nowrap'
           }}>
             <span style={{ color: 'var(--text-muted)' }}>SMS Quota:</span>
             <strong style={{ color: '#0f172a' }}>
@@ -175,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             <span style={{
               color: remaining > 0 ? '#059669' : '#dc2626',
               fontWeight: 700,
-              fontSize: '0.76rem'
+              fontSize: '0.74rem'
             }}>
               ({remaining.toLocaleString()} left)
             </span>
@@ -187,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             onClick={handleSync}
             disabled={syncing}
             className="btn btn-secondary"
-            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+            style={{ padding: '6px 10px', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
             title="Sync with license server"
           >
             <RefreshCw size={13} className={syncing ? 'wa-spin' : ''} />
@@ -196,12 +198,12 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
         </div>
 
         {/* Right User & Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
               {user?.name || 'Authorized User'}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+            <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
               {user?.email}
             </div>
           </div>
@@ -211,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             type="button"
             onClick={() => setIsSettingsModalOpen(true)}
             className="btn btn-secondary"
-            style={{ padding: '7px 12px', fontSize: '0.78rem', gap: 6 }}
+            style={{ padding: '7px 10px', fontSize: '0.76rem', gap: 5, whiteSpace: 'nowrap' }}
             title="System Runtime Configuration"
           >
             <Settings size={14} />
@@ -227,7 +229,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
               setPasswordSuccess(null);
             }}
             className="btn btn-secondary"
-            style={{ padding: '7px 12px', fontSize: '0.78rem', gap: 6 }}
+            style={{ padding: '7px 10px', fontSize: '0.76rem', gap: 5, whiteSpace: 'nowrap' }}
             title="Change Account Password"
           >
             <KeyRound size={14} />
@@ -239,7 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user, license, onRefreshLicense,
             type="button"
             onClick={onLogout}
             className="btn btn-secondary"
-            style={{ padding: '7px 14px', fontSize: '0.78rem', gap: 6 }}
+            style={{ padding: '7px 12px', fontSize: '0.76rem', gap: 5, whiteSpace: 'nowrap' }}
             title="Sign Out"
           >
             <LogOut size={14} />
