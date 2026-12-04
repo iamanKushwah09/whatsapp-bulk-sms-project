@@ -1,5 +1,6 @@
 import { getDbPool, isFallback, memoryDb } from '../db/connection';
 import { isLicenseOperational, deductSmsQuota, getActiveLicense, performPhoneHomeCheck } from './phoneHome.service';
+import { recordChatMessage } from './chat.service';
 import {
   MetaConfig,
   sendTextMessage,
@@ -144,14 +145,17 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
     }
 
     let sendResult: { success: boolean; messageId?: string; error?: string } = { success: false };
+    let renderedBody = '';
 
     try {
       if (messageType === 'text') {
         const customText = (textMessage || '').replace(/\{\{name\}\}/gi, item.name || 'Customer');
+        renderedBody = customText;
         sendResult = await sendTextMessage(phone_number_id, access_token, item.to, customText);
       } else if (messageType === 'media') {
         const mediaSource = preUploadedMediaId || mediaPayload || '';
         const customCaption = (mediaCaption || '').replace(/\{\{name\}\}/gi, item.name || 'Customer');
+        renderedBody = customCaption || `[${mediaType.toUpperCase()}: ${mediaFilename || 'Attachment'}]`;
         sendResult = await sendMediaMessage(
           phone_number_id,
           access_token,
@@ -184,6 +188,9 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
           bodyComp.parameters = item.variables.map(v => ({ type: 'text', text: String(v) }));
         }
 
+        const varSummary = item.variables && item.variables.length > 0 ? ` (${item.variables.join(', ')})` : '';
+        renderedBody = `[Template: ${templateName || ''}]${varSummary}`;
+
         sendResult = await sendTemplateMessage(
           phone_number_id,
           access_token,
@@ -200,24 +207,38 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
     // 5. Record Result
     if (sendResult.success) {
       sentCount++;
-      // Deduct 1 SMS from local quota
       await deductSmsQuota(1, userId);
 
-      // Log in DB
+      // Log in campaign_logs with full message content & recipient name
       try {
         if (!isFallback()) {
           const pool = await getDbPool();
           if (pool && campaignId) {
             await pool.query(
-              `INSERT INTO campaign_logs (campaign_id, recipient_phone, message_status, meta_message_id)
-               VALUES (?, ?, 'sent', ?)`,
-              [campaignId, item.to, sendResult.messageId || null]
+              `INSERT INTO campaign_logs (campaign_id, recipient_phone, recipient_name, message_body, message_status, meta_message_id)
+               VALUES (?, ?, ?, ?, 'sent', ?)`,
+              [campaignId, item.to, item.name || null, renderedBody, sendResult.messageId || null]
             );
           }
         }
       } catch (logErr: any) {
         console.error('[CampaignQueue] Error logging sent message:', logErr.message);
       }
+
+      // Also sync into Live Inbox conversation history
+      recordChatMessage({
+        userId,
+        phoneNumberId: phone_number_id,
+        customerPhone: item.to,
+        customerName: item.name || null,
+        metaMessageId: sendResult.messageId || null,
+        direction: 'outbound',
+        source: 'campaign',
+        messageType: messageType,
+        body: renderedBody,
+        status: 'sent',
+        timestampMs: Date.now()
+      }).catch(() => {});
     } else {
       failedCount++;
       const errMsg = sendResult.error || 'Unknown dispatch error';
@@ -229,9 +250,9 @@ export async function processCampaignJob(params: DispatchCampaignParams): Promis
           const pool = await getDbPool();
           if (pool && campaignId) {
             await pool.query(
-              `INSERT INTO campaign_logs (campaign_id, recipient_phone, message_status, error_message)
-               VALUES (?, ?, 'failed', ?)`,
-              [campaignId, item.to, errMsg]
+              `INSERT INTO campaign_logs (campaign_id, recipient_phone, recipient_name, message_body, message_status, error_message)
+               VALUES (?, ?, ?, ?, 'failed', ?)`,
+              [campaignId, item.to, item.name || null, renderedBody, errMsg]
             );
           }
         }

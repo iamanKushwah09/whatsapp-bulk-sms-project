@@ -80,6 +80,8 @@ export async function initDatabaseSchema() {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             campaign_id INTEGER NOT NULL,
             recipient_phone TEXT NOT NULL,
+            recipient_name TEXT,
+            message_body TEXT,
             message_status TEXT DEFAULT 'sent',
             meta_message_id TEXT,
             error_message TEXT,
@@ -155,6 +157,9 @@ export async function initDatabaseSchema() {
           CREATE INDEX IF NOT EXISTS idx_msg_meta_id ON messages (meta_message_id);
         `);
         console.log('[Database] SQLite schema verified and ready.');
+        // Safe column migrations for existing SQLite DBs
+        try { rawDb.exec('ALTER TABLE campaign_logs ADD COLUMN recipient_name TEXT'); } catch {}
+        try { rawDb.exec('ALTER TABLE campaign_logs ADD COLUMN message_body TEXT'); } catch {}
         return;
       }
     }
@@ -243,6 +248,8 @@ export async function initDatabaseSchema() {
         id INT AUTO_INCREMENT PRIMARY KEY,
         campaign_id INT NOT NULL,
         recipient_phone VARCHAR(50) NOT NULL,
+        recipient_name VARCHAR(255) NULL,
+        message_body TEXT NULL,
         message_status ENUM('sent', 'delivered', 'read', 'failed') DEFAULT 'sent',
         meta_message_id VARCHAR(255) NULL,
         error_message TEXT NULL,
@@ -250,6 +257,8 @@ export async function initDatabaseSchema() {
         INDEX idx_campaign (campaign_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+    try { await pool.query('ALTER TABLE campaign_logs ADD COLUMN recipient_name VARCHAR(255) NULL'); } catch {}
+    try { await pool.query('ALTER TABLE campaign_logs ADD COLUMN message_body TEXT NULL'); } catch {}
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS password_reset_otps (

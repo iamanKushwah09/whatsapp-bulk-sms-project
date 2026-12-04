@@ -554,12 +554,12 @@ export const CampaignHistory: React.FC = () => {
             <table className="custom-table">
               <thead>
                 <tr>
-                  <th>Recipient Phone</th>
+                  <th>Recipient</th>
+                  <th>Message Sent</th>
                   <th>Campaign</th>
                   <th>Delivery Status</th>
-                  <th>Meta Message ID</th>
-                  <th>Timestamp</th>
-                  <th>Details / Error Reason</th>
+                  <th>Sent At</th>
+                  <th>Details / Error</th>
                 </tr>
               </thead>
               <tbody>
@@ -585,8 +585,18 @@ export const CampaignHistory: React.FC = () => {
                     const isSuccess = log.message_status === 'sent' || log.message_status === 'delivered' || log.message_status === 'read';
                     return (
                       <tr key={log.id}>
-                        <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.86rem' }}>
-                          {log.recipient_phone}
+                        <td>
+                          <div style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.84rem', color: '#0f172a' }}>
+                            {log.recipient_phone}
+                          </div>
+                          {log.recipient_name && (
+                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{log.recipient_name}</div>
+                          )}
+                        </td>
+                        <td style={{ maxWidth: 260 }}>
+                          <div style={{ fontSize: '0.8rem', color: '#1e293b', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                            {log.message_body || (log.template_name ? `[Template: ${log.template_name}]` : '—')}
+                          </div>
                         </td>
                         <td>
                           <div style={{ fontWeight: 600, fontSize: '0.82rem' }}>{log.campaign_name}</div>
@@ -609,15 +619,6 @@ export const CampaignHistory: React.FC = () => {
                             </span>
                           )}
                         </td>
-                        <td style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: '#475569' }}>
-                          {log.meta_message_id ? (
-                            <span title={log.meta_message_id}>
-                              {log.meta_message_id.slice(0, 18)}...
-                            </span>
-                          ) : (
-                            <span style={{ color: '#cbd5e1' }}>&mdash;</span>
-                          )}
-                        </td>
                         <td style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
                           {new Date(log.sent_at).toLocaleString()}
                         </td>
@@ -628,7 +629,7 @@ export const CampaignHistory: React.FC = () => {
                             </span>
                           ) : (
                             <span style={{ color: '#059669', fontWeight: 600 }}>
-                              Delivered successfully
+                              {log.message_status === 'read' ? 'Read by recipient' : log.message_status === 'delivered' ? 'Delivered to device' : 'Dispatched to Meta'}
                             </span>
                           )}
                         </td>

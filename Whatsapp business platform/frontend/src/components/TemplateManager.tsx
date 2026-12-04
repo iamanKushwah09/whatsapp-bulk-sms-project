@@ -809,7 +809,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({ onTemplateCrea
             {/* Modal Body: Left Editor + Right Realistic WhatsApp Simulation */}
             <div style={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(400px, 1.2fr) minmax(320px, 0.8fr)',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
               overflowY: 'auto',
               flex: 1
             }}>
@@ -926,7 +926,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({ onTemplateCrea
                     </label>
 
                     {/* Header Type Selector Buttons */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 12 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(85px, 1fr))', gap: 8, marginBottom: 12 }}>
                       {(['NONE', 'TEXT', 'DOCUMENT', 'IMAGE'] as const).map(ht => (
                         <button
                           key={ht}

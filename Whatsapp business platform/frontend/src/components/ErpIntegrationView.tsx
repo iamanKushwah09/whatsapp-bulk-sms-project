@@ -377,11 +377,14 @@ Console.WriteLine(json);`;
 
       {/* ─── TAB 1: SOFTWARE SETUP (CLEAN & NON-TECH) ─────────────── */}
       {activeMainTab === 'setup' && (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-          gap: 14
-        }}>
+        <div
+          className="erp-setup-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: 14
+          }}
+        >
           {/* Card 1: 4 Connection Values */}
           <div className="card" style={{ padding: 18, borderRadius: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
@@ -588,12 +591,15 @@ Console.WriteLine(json);`;
 
       {/* ─── TAB 2: POSTMAN-STYLE API DOCUMENTATION ───────────────── */}
       {activeMainTab === 'docs' && (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(220px, 260px) 1fr',
-          gap: 14,
-          alignItems: 'start'
-        }}>
+        <div
+          className="erp-docs-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(220px, 260px) minmax(0, 1fr)',
+            gap: 14,
+            alignItems: 'start'
+          }}
+        >
           {/* Endpoints Sidebar */}
           <div className="card" style={{ padding: 12, borderRadius: 10 }}>
             <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8, paddingLeft: 4 }}>

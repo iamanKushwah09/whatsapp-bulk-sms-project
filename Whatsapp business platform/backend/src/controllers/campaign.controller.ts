@@ -190,6 +190,8 @@ export async function getCampaignLogs(req: AuthenticatedRequest, res: Response) 
         c.template_name,
         c.message_type,
         l.recipient_phone,
+        l.recipient_name,
+        l.message_body,
         l.message_status,
         l.meta_message_id,
         l.error_message,
@@ -211,8 +213,8 @@ export async function getCampaignLogs(req: AuthenticatedRequest, res: Response) 
     }
 
     if (search) {
-      query += ' AND (l.recipient_phone LIKE ? OR c.name LIKE ? OR l.meta_message_id LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      query += ' AND (l.recipient_phone LIKE ? OR l.recipient_name LIKE ? OR l.message_body LIKE ? OR c.name LIKE ? OR l.meta_message_id LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
     }
 
     query += ' ORDER BY l.id DESC LIMIT ?';
