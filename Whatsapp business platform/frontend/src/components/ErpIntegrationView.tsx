@@ -33,7 +33,13 @@ export const ErpIntegrationView: React.FC<ErpIntegrationViewProps> = ({ user, li
   const [testResponse, setTestResponse] = useState<{ success: boolean; msg: string } | null>(null);
 
   const port = typeof window !== 'undefined' && window.location.port ? window.location.port : '7050';
-  const baseUrl = typeof window !== 'undefined' && window.location.origin ? window.location.origin : `http://localhost:${port}`;
+  const apiBaseEnv = import.meta.env.VITE_API_BASE_URL;
+  const baseUrl =
+    apiBaseEnv && (apiBaseEnv.startsWith('http://') || apiBaseEnv.startsWith('https://'))
+      ? apiBaseEnv.replace(/\/api\/?$/, '')
+      : typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : `http://localhost:${port}`;
   const businessEndpoint = `${baseUrl}/business`;
 
   const copyToClipboard = (text: string, key: string) => {
@@ -61,8 +67,7 @@ export const ErpIntegrationView: React.FC<ErpIntegrationViewProps> = ({ user, li
         formData.append('UploadFile', testFile);
       }
 
-      // Use relative /business path via Vite proxy to bypass browser port limits
-      const res = await axios.post('/business', formData, {
+      const res = await axios.post(businessEndpoint, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
 
