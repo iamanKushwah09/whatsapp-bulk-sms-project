@@ -22,11 +22,17 @@ export function normalizePhone(phone: string): string {
 /**
  * Compute whether the 24-hour Meta Customer Service Window is currently open.
  */
-export function isWindowOpen(lastCustomerMessageAt?: string | null): boolean {
+export function isWindowOpen(lastCustomerMessageAt?: string | Date | null): boolean {
   if (!lastCustomerMessageAt) return false;
-  const ts = Date.parse(lastCustomerMessageAt.includes('Z') || lastCustomerMessageAt.includes('+')
-    ? lastCustomerMessageAt
-    : lastCustomerMessageAt.replace(' ', 'T') + 'Z');
+  if (lastCustomerMessageAt instanceof Date) {
+    const ts = lastCustomerMessageAt.getTime();
+    return !Number.isNaN(ts) && Date.now() - ts < 24 * 60 * 60 * 1000;
+  }
+  const raw = String(lastCustomerMessageAt).trim();
+  if (!raw) return false;
+  const ts = Date.parse(raw.includes('Z') || raw.includes('+')
+    ? raw
+    : raw.replace(' ', 'T') + 'Z');
   if (Number.isNaN(ts)) return false;
   return Date.now() - ts < 24 * 60 * 60 * 1000;
 }
@@ -193,9 +199,16 @@ export async function upsertConversation(params: {
   } else {
     const existing = existingRows[0];
     convId = existing.id;
-    const shouldUpdateLast = !existing.last_message_at || messageIsoTime >= existing.last_message_at;
+    const toMs = (v: any): number => {
+      if (!v) return 0;
+      if (v instanceof Date) return v.getTime();
+      const s = String(v).trim();
+      return Date.parse(s.includes('Z') || s.includes('+') ? s : s.replace(' ', 'T') + 'Z') || 0;
+    };
+    const newMsgMs = toMs(messageIsoTime);
+    const shouldUpdateLast = !existing.last_message_at || newMsgMs >= toMs(existing.last_message_at);
     const shouldUpdateCustTs =
-      isInboundCustomer && (!existing.last_customer_message_at || messageIsoTime >= existing.last_customer_message_at);
+      isInboundCustomer && (!existing.last_customer_message_at || newMsgMs >= toMs(existing.last_customer_message_at));
 
     await pool.query(
       `UPDATE conversations SET

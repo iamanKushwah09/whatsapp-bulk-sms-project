@@ -15,7 +15,6 @@ import {
   MessageSquare,
   X,
   Loader2,
-  Sparkles,
   Download,
   ArrowLeft
 } from 'lucide-react';
@@ -169,11 +168,6 @@ export const LiveInboxView: React.FC = () => {
   const [newPhone, setNewPhone] = useState('');
   const [newName, setNewName] = useState('');
 
-  // Template modal
-  const [showTemplates, setShowTemplates] = useState(false);
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const selectedIdRef = useRef<number | null>(null);
@@ -280,6 +274,30 @@ export const LiveInboxView: React.FC = () => {
     };
   }, [fetchConversations]);
 
+  // Background sync every 4s (ensures ticks & incoming replies update even when webhook hits Render while viewing localhost)
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const convRes = await api.get('/chats');
+        if (convRes.data?.conversations) {
+          setConversations(convRes.data.conversations);
+        }
+        const activeId = selectedIdRef.current;
+        if (activeId) {
+          const msgRes = await api.get(`/chats/${activeId}/messages`);
+          if (msgRes.data?.messages) {
+            setMessages(msgRes.data.messages);
+          }
+        }
+      } catch {
+        // Silent background sync
+      }
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, []);
+
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -351,43 +369,6 @@ export const LiveInboxView: React.FC = () => {
       }
     } catch (err: any) {
       alert(err.response?.data?.error || 'Could not start chat');
-    }
-  };
-
-  const openTemplatePicker = async () => {
-    setShowTemplates(true);
-    setLoadingTemplates(true);
-    try {
-      const res = await api.get('/meta/templates');
-      const approved = (res.data?.templates || []).filter((t: any) => t.status === 'APPROVED');
-      setTemplates(approved);
-    } catch {
-      setTemplates([]);
-    } finally {
-      setLoadingTemplates(false);
-    }
-  };
-
-  const handleSendTemplate = async (tpl: any) => {
-    if (!activeConv) return;
-    setSending(true);
-    setSendError(null);
-    try {
-      const bodyComp = tpl.components?.find((c: any) => c.type === 'BODY');
-      const res = await api.post(`/chats/${activeConv.id}/template`, {
-        template_name: tpl.name,
-        language_code: tpl.language || 'en',
-        preview_text: bodyComp?.text || `[Template: ${tpl.name}]`
-      });
-      const msg = res.data?.message;
-      if (msg) {
-        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      }
-      setShowTemplates(false);
-    } catch (err: any) {
-      setSendError(err.response?.data?.error || 'Failed to send template');
-    } finally {
-      setSending(false);
     }
   };
 
@@ -688,27 +669,6 @@ export const LiveInboxView: React.FC = () => {
                 <Clock size={13} />
                 {activeConv.window_open ? '24h Free-Chat Open' : '24h Closed (Template Only)'}
               </span>
-
-              <button
-                type="button"
-                onClick={openTemplatePicker}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f172a',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                <Sparkles size={14} style={{ color: '#059669' }} />
-                <span>Send Template</span>
-              </button>
             </div>
           </div>
 
@@ -720,7 +680,7 @@ export const LiveInboxView: React.FC = () => {
               </div>
             ) : messages.length === 0 ? (
               <div style={{ textAlign: 'center', color: '#64748b', fontSize: '0.84rem', marginTop: 40 }}>
-                No messages yet. Send a message or Meta Template below to start chatting.
+                No messages yet. Send a message below to start chatting.
               </div>
             ) : (
               messages.map((msg) => {
@@ -955,77 +915,6 @@ export const LiveInboxView: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* TEMPLATE PICKER MODAL */}
-      {showTemplates && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000
-          }}
-        >
-          <div
-            style={{
-              width: 'min(460px, 92vw)',
-              maxHeight: '75vh',
-              background: '#ffffff',
-              borderRadius: 14,
-              padding: 20,
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.2)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ fontSize: '1rem' }}>Send Approved Meta Template</strong>
-              <button type="button" onClick={() => setShowTemplates(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {loadingTemplates ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading approved templates...</div>
-              ) : templates.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                  No APPROVED templates found in your Meta account.
-                </div>
-              ) : (
-                templates.map((tpl) => {
-                  const bodyComp = tpl.components?.find((c: any) => c.type === 'BODY');
-                  return (
-                    <div
-                      key={`${tpl.name}-${tpl.language}`}
-                      onClick={() => handleSendTemplate(tpl)}
-                      style={{
-                        padding: 12,
-                        borderRadius: 10,
-                        border: '1px solid #e2e8f0',
-                        cursor: 'pointer',
-                        background: '#f8fafc'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.86rem', color: '#0f172a' }}>
-                        <FileText size={14} style={{ color: '#059669' }} />
-                        <span>{tpl.name}</span>
-                        <span style={{ fontSize: '0.72rem', color: '#64748b' }}>({tpl.language})</span>
-                      </div>
-                      {bodyComp?.text && (
-                        <div style={{ fontSize: '0.78rem', color: '#475569', marginTop: 4 }}>{bodyComp.text}</div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
         </div>
       )}
     </div>
