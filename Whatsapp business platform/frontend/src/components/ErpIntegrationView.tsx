@@ -22,7 +22,7 @@ interface ErpIntegrationViewProps {
 export const ErpIntegrationView: React.FC<ErpIntegrationViewProps> = ({ user, license }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeMainTab, setActiveMainTab] = useState<'setup' | 'docs' | 'test'>('setup');
-  const [selectedEndpoint, setSelectedEndpoint] = useState<'send_multipart' | 'send_get' | 'test_ping' | 'quota_check'>('send_multipart');
+  const [selectedEndpoint, setSelectedEndpoint] = useState<'send_multipart' | 'send_template' | 'send_get' | 'test_ping' | 'quota_check'>('send_multipart');
   const [selectedLanguage, setSelectedLanguage] = useState<'curl' | 'js' | 'python' | 'php' | 'csharp'>('curl');
 
   // Live Test states
@@ -230,6 +230,66 @@ print(res.text)`;
         if (selectedLanguage === 'csharp') {
           return `var client = new HttpClient();
 var response = await client.GetStringAsync("${businessEndpoint}");
+Console.WriteLine(response);`;
+        }
+        break;
+
+      case 'send_template':
+        if (selectedLanguage === 'curl') {
+          return `curl --location '${businessEndpoint}' \\
+  --form 'receiverMobileNo="919876543210"' \\
+  --form 'templateName="orderdetails"' \\
+  --form 'language="en_US"' \\
+  --form 'param1="Rahul Sharma"' \\
+  --form 'param2="INV-1024"' \\
+  --form 'UploadFile=@"C:/Invoices/Invoice_101.pdf"' \\
+  --form 'username="${userEmail}"'`;
+        }
+        if (selectedLanguage === 'js') {
+          return `// Node.js (Send Approved Meta Template)
+const params = new URLSearchParams({
+  receiverMobileNo: '919876543210',
+  templateName: 'orderdetails', // Optional if Default Template is set
+  language: 'en_US',
+  param1: 'Rahul Sharma',
+  param2: 'INV-1024',
+  username: '${userEmail}'
+});
+
+const res = await fetch(\`${businessEndpoint}?\${params.toString()}\`);
+console.log(await res.text());`;
+        }
+        if (selectedLanguage === 'python') {
+          return `import requests
+
+params = {
+    'receiverMobileNo': '919876543210',
+    'templateName': 'orderdetails', # Optional if Default Template is set
+    'language': 'en_US',
+    'param1': 'Rahul Sharma',
+    'param2': 'INV-1024',
+    'username': '${userEmail}'
+}
+res = requests.get('${businessEndpoint}', params=params)
+print(res.text)`;
+        }
+        if (selectedLanguage === 'php') {
+          return `<?php
+$query = http_build_query([
+  'receiverMobileNo' => '919876543210',
+  'templateName' => 'orderdetails',
+  'language' => 'en_US',
+  'param1' => 'Rahul Sharma',
+  'param2' => 'INV-1024',
+  'username' => '${userEmail}'
+]);
+echo file_get_contents('${businessEndpoint}?' . $query);
+?>`;
+        }
+        if (selectedLanguage === 'csharp') {
+          return `var client = new HttpClient();
+var url = "${businessEndpoint}?receiverMobileNo=919876543210&templateName=orderdetails&language=en_US&param1=Rahul+Sharma&param2=INV-1024&username=${userEmail}";
+var response = await client.GetStringAsync(url);
 Console.WriteLine(response);`;
         }
         break;
@@ -589,6 +649,104 @@ Console.WriteLine(json);`;
         </div>
       )}
 
+      {/* ─── TEMPLATE SENDING GUIDE (NON-DEVELOPER FRIENDLY) ──────── */}
+      {activeMainTab === 'setup' && (
+        <div className="card" style={{ padding: 18, borderRadius: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+            <div>
+              <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#0f172a' }}>
+                How to Send WhatsApp Template Messages (No Developer Needed)
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 2 }}>
+                Follow these simple steps to send approved Meta templates from your billing software or browser.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainTab('docs');
+                setSelectedEndpoint('send_template');
+              }}
+              style={{
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: 6,
+                padding: '6px 12px',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                color: '#1d4ed8',
+                cursor: 'pointer'
+              }}
+            >
+              View Full Template Docs →
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 14 }}>
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                1. Default Template (Automatic)
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                If a <b>Default Template</b> is configured in system settings, you do not need to pass a template name. Every message sent to <code>/business</code> automatically uses your default approved template.
+              </div>
+            </div>
+
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                2. Choose a Specific Template
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                To use a specific template from <b>Meta Templates Manager</b>, simply add <code>templateName=your_template_name</code> (for example: <code>orderdetails</code>) and optional <code>language=en_US</code>.
+              </div>
+            </div>
+
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                3. Fill Variables ({"{{1}}, {{2}}"})
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                Pass values using <code>param1</code>, <code>param2</code>... <b>OR</b> simply separate values with a comma in <code>message</code> (example: <code>Rahul,INV-101,1500</code>). Attach PDF bills in <code>UploadFile</code>.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: '10px 12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155' }}>
+                Ready-to-Use Browser / ERP URL Example (Just replace phone number &amp; template name):
+              </span>
+              <button
+                type="button"
+                onClick={() => copyToClipboard(
+                  `${businessEndpoint}?receiverMobileNo=919876543210&templateName=orderdetails&message=Rahul,INV-1024,1500&username=${user?.email || 'admin@gmail.com'}`,
+                  'tpl_url_example'
+                )}
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 4,
+                  padding: '3px 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4
+                }}
+              >
+                {copiedKey === 'tpl_url_example' ? <Check size={11} color="#10b981" /> : <Copy size={11} />}
+                <span>{copiedKey === 'tpl_url_example' ? 'Copied' : 'Copy URL'}</span>
+              </button>
+            </div>
+            <div style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: '#1e293b', wordBreak: 'break-all' }}>
+              {`${businessEndpoint}?receiverMobileNo=919876543210&templateName=orderdetails&message=Rahul,INV-1024,1500&username=${user?.email || 'admin@gmail.com'}`}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ─── TAB 2: POSTMAN-STYLE API DOCUMENTATION ───────────────── */}
       {activeMainTab === 'docs' && (
         <div
@@ -640,7 +798,40 @@ Console.WriteLine(json);`;
                 </div>
               </button>
 
-              {/* Endpoint 2 */}
+              {/* Endpoint 2: Template */}
+              <button
+                type="button"
+                onClick={() => setSelectedEndpoint('send_template')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  border: '1px solid',
+                  borderColor: selectedEndpoint === 'send_template' ? '#bfdbfe' : 'transparent',
+                  background: selectedEndpoint === 'send_template' ? '#eff6ff' : 'transparent',
+                  textAlign: 'left',
+                  cursor: 'pointer'
+                }}
+              >
+                <span style={{
+                  fontSize: '0.65rem',
+                  fontWeight: 800,
+                  background: '#fef3c7',
+                  color: '#b45309',
+                  padding: '2px 5px',
+                  borderRadius: 4
+                }}>ALL</span>
+                <div style={{ overflow: 'hidden' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
+                    /business (Template)
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Send Approved Template</div>
+                </div>
+              </button>
+
+              {/* Endpoint 3 */}
               <button
                 type="button"
                 onClick={() => setSelectedEndpoint('send_get')}
@@ -754,7 +945,7 @@ Console.WriteLine(json);`;
                   padding: '3px 8px',
                   borderRadius: 4
                 }}>
-                  {selectedEndpoint === 'send_multipart' ? 'POST' : 'GET'}
+                  {selectedEndpoint === 'send_multipart' ? 'POST' : selectedEndpoint === 'send_template' ? 'GET / POST' : 'GET'}
                 </span>
                 <span style={{ fontFamily: 'monospace', fontSize: '0.98rem', fontWeight: 700, color: '#0f172a' }}>
                   {selectedEndpoint === 'quota_check' ? '/api/activation/status' : '/business'}
@@ -786,6 +977,7 @@ Console.WriteLine(json);`;
             {/* Description */}
             <p style={{ fontSize: '0.82rem', color: '#475569', margin: '0 0 14px 0', lineHeight: 1.5 }}>
               {selectedEndpoint === 'send_multipart' && 'Dispatches WhatsApp text messages and automatically uploads binary files or local Windows PDF paths to Meta CDN for delivery.'}
+              {selectedEndpoint === 'send_template' && 'Sends an approved Meta WhatsApp Template message (or automatically falls back to your Default Template). Supports both simple comma-separated values and numbered parameters.'}
               {selectedEndpoint === 'send_get' && 'Lightweight HTTP GET query string method. Recommended for ERPs with custom URL template placeholders.'}
               {selectedEndpoint === 'test_ping' && 'Connection verification endpoint. Triggered by the "TEST CONNECTION" button in LogicReminder or Busy.'}
               {selectedEndpoint === 'quota_check' && 'Returns real-time SMS balance, total allocated quota, and license expiration status.'}
@@ -831,6 +1023,58 @@ Console.WriteLine(json);`;
                         <td style={{ padding: '6px 8px', color: '#64748b' }}>String</td>
                         <td style={{ padding: '6px 8px', color: '#64748b' }}>Optional</td>
                         <td style={{ padding: '6px 8px', color: '#334155' }}>Account email (e.g. <code>{user?.email || 'admin@gmail.com'}</code>)</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Parameters Table for send_template */}
+            {selectedEndpoint === 'send_template' && (
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
+                  Parameters (Works with both GET URL &amp; POST Form):
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                    <thead>
+                      <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                        <th style={{ padding: '6px 8px', color: '#475569', fontWeight: 600 }}>Field</th>
+                        <th style={{ padding: '6px 8px', color: '#475569', fontWeight: 600 }}>Required</th>
+                        <th style={{ padding: '6px 8px', color: '#475569', fontWeight: 600 }}>Simple Explanation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>receiverMobileNo</td>
+                        <td style={{ padding: '6px 8px', color: '#dc2626', fontWeight: 600 }}>Yes</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>Customer WhatsApp number (e.g. <code>919876543210</code> or <code>9876543210</code>)</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>templateName</td>
+                        <td style={{ padding: '6px 8px', color: '#d97706', fontWeight: 600 }}>Optional*</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>Exact approved template name (e.g. <code>orderdetails</code>). Leave blank to use your configured <b>Default Template</b>.</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>language</td>
+                        <td style={{ padding: '6px 8px', color: '#64748b' }}>Optional</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>Template language code (defaults to <code>en_US</code>, or <code>en</code> for <code>orderdetails</code>)</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>param1, param2...</td>
+                        <td style={{ padding: '6px 8px', color: '#64748b' }}>Optional</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>Values for template variables <code>{"{{1}}"}</code>, <code>{"{{2}}"}</code>... up to <code>param10</code></td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>message</td>
+                        <td style={{ padding: '6px 8px', color: '#64748b' }}>Optional</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>Alternative to <code>param1, param2</code>: separate values with commas (e.g. <code>Rahul,INV-101,1500</code>)</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600, color: '#0f172a' }}>UploadFile</td>
+                        <td style={{ padding: '6px 8px', color: '#64748b' }}>Optional</td>
+                        <td style={{ padding: '6px 8px', color: '#334155' }}>PDF/Image file or local path (e.g. <code>C:\Invoices\Bill.pdf</code>) for templates with a Document Header</td>
                       </tr>
                     </tbody>
                   </table>
@@ -927,6 +1171,104 @@ Console.WriteLine(json);`;
               fontFamily: 'monospace'
             }}>
               <b>Response (200 OK):</b> SUCCESS: Message dispatched successfully. ID: wamid.HBgMOTE3MDc4...
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── TEMPLATE SENDING GUIDE (NON-DEVELOPER FRIENDLY) ──────── */}
+      {activeMainTab === 'setup' && (
+        <div className="card" style={{ padding: 18, borderRadius: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+            <div>
+              <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#0f172a' }}>
+                How to Send WhatsApp Template Messages (No Developer Needed)
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: 2 }}>
+                Follow these simple steps to send approved Meta templates from your billing software or browser.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveMainTab('docs');
+                setSelectedEndpoint('send_template');
+              }}
+              style={{
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: 6,
+                padding: '6px 12px',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                color: '#1d4ed8',
+                cursor: 'pointer'
+              }}
+            >
+              View Full Template Docs →
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 14 }}>
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                1. Default Template (Automatic)
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                If a <b>Default Template</b> is configured in system settings, you do not need to pass a template name. Every message sent to <code>/business</code> automatically uses your default approved template.
+              </div>
+            </div>
+
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                2. Choose a Specific Template
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                To use a specific template from <b>Meta Templates Manager</b>, simply add <code>templateName=your_template_name</code> (for example: <code>orderdetails</code>) and optional <code>language=en_US</code>.
+              </div>
+            </div>
+
+            <div style={{ padding: 12, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: 4 }}>
+                3. Fill Variables ({"{{1}}, {{2}}"})
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#475569', lineHeight: 1.5 }}>
+                Pass values using <code>param1</code>, <code>param2</code>... <b>OR</b> simply separate values with a comma in <code>message</code> (example: <code>Rahul,INV-101,1500</code>). Attach PDF bills in <code>UploadFile</code>.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: '10px 12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155' }}>
+                Ready-to-Use Browser / ERP URL Example (Just replace phone number &amp; template name):
+              </span>
+              <button
+                type="button"
+                onClick={() => copyToClipboard(
+                  `${businessEndpoint}?receiverMobileNo=919876543210&templateName=orderdetails&message=Rahul,INV-1024,1500&username=${user?.email || 'admin@gmail.com'}`,
+                  'tpl_url_example'
+                )}
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 4,
+                  padding: '3px 8px',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4
+                }}
+              >
+                {copiedKey === 'tpl_url_example' ? <Check size={11} color="#10b981" /> : <Copy size={11} />}
+                <span>{copiedKey === 'tpl_url_example' ? 'Copied' : 'Copy URL'}</span>
+              </button>
+            </div>
+            <div style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: '#1e293b', wordBreak: 'break-all' }}>
+              {`${businessEndpoint}?receiverMobileNo=919876543210&templateName=orderdetails&message=Rahul,INV-1024,1500&username=${user?.email || 'admin@gmail.com'}`}
             </div>
           </div>
         </div>

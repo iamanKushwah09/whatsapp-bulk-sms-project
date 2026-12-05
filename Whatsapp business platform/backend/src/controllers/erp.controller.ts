@@ -11,6 +11,7 @@ import {
   uploadMediaToMeta,
   sendTemplateMessage
 } from '../services/metaCloudApi.service';
+import { recordChatMessage } from '../services/chat.service';
 
 /**
  * Helper to fetch connected Meta Configuration
@@ -496,6 +497,28 @@ export async function handleMessageRider(req: Request, res: Response) {
         status: 'sent',
         metaMessageId: sendResult.messageId
       });
+
+      // Mirror sent ERP/API message into Live Inbox chat history
+      try {
+        const chatBody = templateName
+          ? `[Template: ${templateName}]${message ? ` (${message})` : ''}`
+          : (message || (mediaFilenameSent ? `[Document: ${mediaFilenameSent}]` : 'Message sent'));
+        await recordChatMessage({
+          userId: targetUserId,
+          phoneNumberId: metaConfig.phone_number_id,
+          customerPhone: cleanTo,
+          metaMessageId: sendResult.messageId || null,
+          direction: 'outbound',
+          source: 'campaign',
+          messageType: templateName ? 'template' : (mediaFilenameSent ? 'document' : 'text'),
+          body: chatBody,
+          mediaFilename: mediaFilenameSent || undefined,
+          status: 'sent',
+          timestampMs: Date.now()
+        });
+      } catch (chatErr: any) {
+        console.warn('[ERP Dispatch] Failed to mirror message to Live Inbox:', chatErr.message);
+      }
 
       console.log(`[ERP Dispatch] Successfully sent to ${cleanTo} (ID: ${sendResult.messageId}) [Template: ${templateName || 'none'}]`);
 
