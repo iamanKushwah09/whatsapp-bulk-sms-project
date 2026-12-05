@@ -454,11 +454,11 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                     background: '#e0f2fe',
                     color: '#0369a1'
                   }}>
-                    CREDIT CARD
+                    UPI / CARD • {healthData?.currency || 'INR'}
                   </span>
                 </div>
                 <p style={{ fontSize: '0.74rem', color: '#64748b', lineHeight: 1.45, margin: 0 }}>
-                  Add or manage your payment method directly with Meta for official per-message conversation rates.
+                  Add prepaid funds via UPI / Card or check your live Meta wallet balance and conversation charges in Meta Billing Hub.
                 </p>
               </div>
               <a
@@ -481,7 +481,7 @@ export const MetaConfigCard: React.FC<MetaConfigCardProps> = ({ onStatusChanged 
                 }}
               >
                 <CreditCard size={13} />
-                <span>Add / Manage Payment Card</span>
+                <span>Check Balance &amp; Add Funds (UPI)</span>
                 <ExternalLink size={11} />
               </a>
             </div>

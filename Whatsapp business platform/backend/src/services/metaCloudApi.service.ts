@@ -793,6 +793,7 @@ export async function getAccountHealth(userId: number): Promise<{
     throughput_level?: string;
   };
   waba_id?: string;
+  currency?: string;
   business_verification_status?: string;
   account_review_status?: string;
   messaging_tier?: string;
@@ -821,14 +822,16 @@ export async function getAccountHealth(userId: number): Promise<{
 
     let businessVerificationStatus = 'not_verified';
     let accountReviewStatus = 'UNKNOWN';
+    let currency = 'INR';
     if (wabaId) {
       try {
         const wabaRes = await axios.get(
-          `${getGraphUrl()}/${wabaId}?fields=business_verification_status,account_review_status`,
+          `${getGraphUrl()}/${wabaId}?fields=business_verification_status,account_review_status,currency`,
           { headers: { Authorization: `Bearer ${cfg.access_token}` }, timeout: 8000 }
         );
         businessVerificationStatus = wabaRes.data?.business_verification_status || 'not_verified';
         accountReviewStatus = wabaRes.data?.account_review_status || 'UNKNOWN';
+        currency = wabaRes.data?.currency || 'INR';
       } catch {}
     }
 
@@ -853,6 +856,7 @@ export async function getAccountHealth(userId: number): Promise<{
         throughput_level: phoneData.throughput?.level || 'STANDARD'
       },
       waba_id: wabaId,
+      currency,
       business_verification_status: businessVerificationStatus,
       account_review_status: accountReviewStatus,
       messaging_tier: tier,
